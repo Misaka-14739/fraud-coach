@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+*.db*
+*.sqlite*
+__pycache__/
+*.log
+.idea/
+.vscode/
+.DS_Store
