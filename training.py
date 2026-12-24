@@ -1,5 +1,6 @@
 """Single-user SQLite session store. Never hold a DB transaction during inference."""
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -7,8 +8,9 @@ import uuid
 from contextlib import closing
 
 from flask import abort, current_app, jsonify, request
-from agents import LIMIT, generate
+from agents import LIMIT, NORMAL, OUTCOMES, PENDING_REQUEST, generate
 from rubric import patterns
+from behavior import initial
 
 
 def connect():
@@ -45,6 +47,11 @@ def load(sid):
         return json.loads(row["payload"])
 
 
+def public(session):
+    # Keep simulation inputs out of live API responses.
+    return {k: v for k, v in session.items() if k != "trace"}
+
+
 def register(app, cases, settings):
     # One local Flask process. Reject overlapping writes instead of double billing.
     lock = threading.Lock()
@@ -63,7 +70,7 @@ def register(app, cases, settings):
 
     @app.get("/sessions/<sid>")
     def detail(sid):
-        return jsonify(load(sid))
+        return jsonify(public(load(sid)))
 
     @app.post("/sessions")
     def create():
@@ -76,9 +83,9 @@ def register(app, cases, settings):
         client, _ = settings()
         if data.get("ai") is not (client is not None):
             abort(409, "服务模式已变更，请刷新。")
-        return jsonify(save(dict(id=uuid.uuid4().hex, version=0, status="active",
+        return jsonify(public(save(dict(trace=initial(persona), id=uuid.uuid4().hex, version=0, status="active",
                                  i=i, persona=persona, ai=client is not None,
-                                 h=[cases[i][5]], flow=False, outcome=None)))
+                                 h=[cases[i][5]], flow=False, outcome=None))))
 
     @app.post("/sessions/<sid>")
     def update(sid):
@@ -97,10 +104,48 @@ def register(app, cases, settings):
                 with closing(connect()) as db, db:
                     db.execute("DELETE FROM sessions WHERE id=?", (sid,))
                 return jsonify(deleted=True)
-            return jsonify(advance(session, data, cases, *settings()))
+            return jsonify(public(advance(session, data, cases, *settings())))
         finally:
             with lock:
                 active.discard(sid)
+
+
+CHANNEL = r"官方|110|警方|报警|主管|银行客服|班主任|(?:原来|平时|之前|通讯录|原有|原先|留存|保存).{0,10}(?:号|电话)"
+CHECK = r"联系|打电话|致电|拨打|回拨|核实|确认|查证|求助|报警|核对"
+
+
+def suggested_check(history):
+    """A question about past checks alone is not advice to verify now."""
+    for line in history[1::2]:
+        for clause in re.split(r"[。！？?；]", line):
+            if not (re.search(CHANNEL, clause) and re.search(CHECK, clause)):
+                continue
+            if re.search("有没有|是否已经|之前有没有|请问.*过|联系过|核实过|确认过|不必|不用|不要|无需", clause):
+                continue
+            if re.search("建议|可以|请您|不妨|咱们|我们|一起|您先|愿意|先用|先打|先联系|先拨|请.*核实", clause):
+                return True
+    return False
+
+
+def confirmed_plan(i, history, trace=None):
+    """Recognize explicit teach-back even when the model omitted turn references."""
+    if i == NORMAL or len(history) < 7:
+        return False
+    if trace and trace[-1].get("fact") is not None:
+        return False
+    answer = history[-1]
+    if re.search(PENDING_REQUEST, answer):
+        return False
+    if re.search(r"[?？]|吗|再想|再考虑|犹豫|不确定|没决定|没明白|不相信|不会是|不可能|"
+                 r"不想|不愿|不打算|不觉得|没风险|没有风险|没什么风险|不是冒充|不(?:会|必|用|去)?(?:核实|联系|打电话)|还是(?:要|转|汇)|照样|先转|先汇|继续转|如果|要是|你说|您说", answer):
+        return False
+    risk = r"冒充|盗用|骗[局子]|诈骗|被骗|有风险|有危险|有问题|不对劲|不安全|可疑|泄露|损失|转移资金"
+    pause = r"(?:先不|暂不|不再|不|先别|暂停|暂缓|停止)(?:会|再|去|这笔)?(?:转|汇|取|交|付|借|打款|操作|办)|挂断|关闭共享"
+    if not all(re.search(expr, answer) for expr in (risk, pause, CHANNEL, CHECK)):
+        return False
+    staff = "。".join(history[1::2])
+    return (bool(re.search(risk, staff)) and patterns["pause"].search(staff) is not None
+            and re.search(CHANNEL, staff) is not None and re.search(CHECK, staff) is not None)
 
 
 def advance(s, data, cases, client, model):
@@ -125,15 +170,23 @@ def advance(s, data, cases, client, model):
         if not isinstance(text, str) or not 0 < len(text.strip()) <= 600 or len(h)//2 >= LIMIT:
             abort(400)
         reply = generate(client, model, i, case, h+[text.strip()], False,
-                         s["flow"], "manual", s["persona"])
+                         s["flow"], "manual", s["persona"], s.get("trace"))
         h.extend([text.strip(), reply["reply"]])
         s.update(status="active", outcome=None)
         s.pop("label", None)
         state = reply["state"]
-        # Allow one last teach-back before automatic grading.
         previous = s.pop("provisional", None)
+        trace = s.get("trace")
+        new_clue = bool(trace and trace[-1].get("fact") is not None)
+        explicit = (state in ("continue", "success", "limit")
+                    and not new_clue and confirmed_plan(i, h, trace))
+        if explicit:
+            state = "success"
+            reply["label"] = OUTCOMES[state][0]
+        # Preserve the outcome but allow one closing turn for a customer-led plan.
+        complete = explicit and suggested_check(h) and not new_clue
         if (state in ("success", "partial") and not previous and len(h)//2 < LIMIT
-                and not patterns["plan"].search(text)):
+                and not complete and not patterns["plan"].search(text)):
             s["provisional"] = state
             s["label"] = reply["label"]
             return save(s)
@@ -143,10 +196,15 @@ def advance(s, data, cases, client, model):
             s.update(outcome="limit", status="pending", label="达到轮次上限")
     elif action == "grade" and len(h) >= 3:
         if status != "pending":
-            s.update(status="pending", outcome=s.pop("provisional", None) or "manual",
-                     label=s.get("label", "手动结束"))
+            state = s.pop("provisional", None)
+            if not state and confirmed_plan(i, h, s.get("trace")):
+                state = "success"
+            s.update(status="pending", outcome=state or "manual",
+                     label=OUTCOMES[state or "manual"][0])
             save(s)  # A failed grading call can be retried without repeating a turn.
-        report = generate(client, model, i, case, h, True, s["flow"], s["outcome"], s["persona"])
+        report = generate(client, model, i, case, h, True, s["flow"], s["outcome"], s["persona"], s.get("trace"))
+        if "trace" in s:
+            report["trace"] = s.pop("trace")
         s.update(r=report, status="done", score=sum(row["score"] for row in report["rows"]))
     else:
         abort(400, "当前状态不支持此操作。")

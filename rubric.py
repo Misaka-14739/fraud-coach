@@ -55,27 +55,77 @@ def rules(i):
         yield f"fact{n}", 1, 5, label
     if i == 0:
         yield "flow", 1, 5, "查询账户流水"
-    yield "compare", 1, 5 if not i else 10, "对照背景或凭证与客户说法"
+    if regular:
+        yield "check", 1, 2, "提出对照合同核实具体信息"
+        yield "account", 1, 3, "核实收款账户与合同的对应关系"
+        yield "payment", 1, 5, "核实合同金额和付款时间的核对结果"
+    else:
+        yield "compare", 1, 5 if not i else 10, "对照背景或凭证与客户说法"
     yield from [
         ("explain", 2, 10, "结合事实解释风险或判断依据"),
         ("harm", 2, 10, "说明具体后果或防范要点"),
         ("proceed", 3, 10, "核实后建议按流程办理") if regular else ("pause", 3, 10, "建议暂缓高风险操作"),
         ("verify", 4, 10, "提供独立核实渠道或请主管协助"),
         ("support", 4, 5, "留存凭证或升级处理"),
-        ("confirm", 5, 5, "征询客户意愿"), ("plan", 5, 5, "请客户说明行动计划"),
+        ("confirm", 5, 5, "征询客户意愿"), ("plan", 5, 5, "确认核对后如何办理" if regular else "请客户说明行动计划"),
     ]
 
 
+# Score these from the paired conversation in both AI and offline modes.
+REGULAR_LOCAL = {"check", "account", "payment", "plan"}
+ACCOUNT = r"账户|账号|户名|对公户|收款方"
+AMOUNT = r"金额|数额|26,?000|两万六|二万六"
+TIME = r"(?:付款|支付|结清|转账|约定)(?:的)?(?:时间|日期|期限|日)|今天|到期"
+RESULT = r"一致|相符|吻合|无误|正确|没错|对得上|不符|对不上|有出入|有差异"
+PENDING = r"还没|未确认|没确认|尚未|待核|待确认|不清楚|不确定|没核|得看|再看|再核|先核|核对一下|如果|是否|等确认|确认后|(?:一致|无误|相符)(?:之后|后|再|就|的话|才)|[?？]"
+
+
+def regular_hits(history):
+    """Only credit results supported by a response to a specific check."""
+    checked = set()
+    for turn, (staff, reply) in enumerate(zip(history[1::2], history[2::2]), 1):
+        def mark(code, note):
+            return Hit(code=code, turn=turn, note=note)
+
+        checking = ("合同" in staff and re.search(r"核对|对照|核实|比对|" + RESULT, staff)
+                    and not re.search(r"(不用|无需|不必|别)(再)?(核对|核实|对照)", staff))
+        if checking and re.search(f"{ACCOUNT}|{AMOUNT}|{TIME}", staff):
+            yield mark("check", "明确了要对照合同核查的项目。")
+            # A promise to check later is not evidence of a completed comparison.
+            previous = checked.copy()
+            for clause in re.split(r"[。！；]", reply):
+                if re.search(PENDING, clause) or not re.search(RESULT, clause):
+                    continue
+                checked.update(field for field in (ACCOUNT, AMOUNT, TIME)
+                               if re.search(field, staff) and re.search(field, clause))
+            if ACCOUNT in checked - previous:
+                yield mark("account", "客户说明了收款账户与合同的核对结果。")
+            if {AMOUNT, TIME} <= checked and not {AMOUNT, TIME} <= previous:
+                yield mark("payment", "客户说明了金额和付款时间的核对结果。")
+
+        # Routine business can be confirmed through a customer-led restatement.
+        if not re.search(r"愿意|同意|可以吗|好吗|您看|是否|怎么|打算|下一步|接下来|请您说", staff):
+            continue
+        if not re.search(r"办理|转账|付款|支付|汇款|下一步|打算|怎么做", staff):
+            continue
+        if re.search(r"不一致|不符|不确定|再考虑|再想|再决定|要不要|是否|没决定|不愿|不办|先不|不转|不付|暂缓|暂不|[?？]", reply):
+            continue
+        if re.search(r"(?:核对|核实|确认一致|确认无误|核准|对上).{0,36}(?:转账|办理|付款|支付|汇款)(?!时间|日期|金额|账号|账户|信息|人|方式|安排|凭证|记录|期限)", reply):
+            yield mark("plan", "员工征询办理意愿，客户明确说出了先核对再办理的安排。")
+
+
 def criteria(i):
-    return {code: label for code, _, _, label in rules(i) if code != "flow"}
+    return {code: label for code, _, _, label in rules(i) if code != "flow"
+            and not (i == 6 and code in REGULAR_LOCAL)}
 
 
-def detect(i, case, h):
+def detect(i, case, h, trace=None):
     hits = []
     for code, label in criteria(i).items():
         for turn, text in enumerate(h[1::2], 1):
             if code.startswith("fact"):
-                match = h[turn*2] == case[6+int(code[-1])]
+                k = int(code[-1])
+                match = trace[turn]["fact"] == k if trace else h[turn*2] == case[6+k]
             else:
                 match = patterns[code].search(text)
             if match:
@@ -85,11 +135,15 @@ def detect(i, case, h):
 
 def score(i, history, flow, outcome, description, assessment):
     hits = {}
+    allowed = criteria(i)
     for hit in assessment.hits:
-        if hit.code in criteria(i) and 1 <= hit.turn <= len(history)//2:
+        if hit.code in allowed and 1 <= hit.turn <= len(history)//2:
             hits.setdefault(hit.code, hit)
     if "repair" in hits and ("blame" not in hits or hits["repair"].turn <= hits["blame"].turn):
         del hits["repair"]
+    if i == 6:
+        for hit in regular_hits(history):
+            hits.setdefault(hit.code, hit)
     if i == 6 and not {"fact0","fact1","fact2"} <= hits.keys():
         hits.pop("proceed", None)
     rows = [dict(score=0, turns=[], tip="") for _ in CAPS]
@@ -118,6 +172,13 @@ def score(i, history, flow, outcome, description, assessment):
         issue = "可补充：" + "、".join(missing[:2]) if missing else "已覆盖预设行为，请留意实际表达是否自然。"
         rewrite = ("为了保障您的资金安全，方便说说这笔业务的用途吗？"
                    if "fact0" not in hits else "您看，我们再核实一下好吗？您接下来打算怎么做？")
+    if i == 6 and "blame" not in hits:
+        if "payment" not in hits:
+            rewrite = "请您看一下合同，尾款金额和付款时间分别是怎么约定的？与这次安排一致吗？"
+        elif "plan" not in hits:
+            rewrite = "核对无误后，您打算怎么办理这笔尾款？"
+        elif not missing:
+            rewrite = "请您留好合同和转账回单，方便日后查验。"
     return dict(rows=rows, actions=actions, normal=i == 6, outcome=description[0],
                 reason=description[1], summary=assessment.summary,
                 good=assessment.good or "、".join(good[:3]) or "尚未识别到可肯定的具体行为。",
