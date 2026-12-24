@@ -287,5 +287,5 @@ async function run(end) {
 
 function showConfirmation() {
   $("notice").innerText =
-    "客户已接受安排。可请客户复述下一步行动，或直接结束并复盘。";
+    "客户已同意暂缓。可补充核实建议，或直接结束并复盘。";
 }
