@@ -22,8 +22,8 @@ function recordRow(item) {
   const action =
     { done: "查看报告", abandoned: "查看对话", pending: "继续评分" }[status] ||
     "继续训练";
-  return `<div class="entry row"><div><b>${esc(cases[i]?.[0] || "旧案例")}</b>　<span class="tag">${states[status]}</span>
- <div><small>${new Date(updated).toLocaleString()} · ${esc(persona)} · ${ai ? "AI" : "离线"} · ${rounds} 轮</small></div></div>
+  return `<div class="entry row"><div><b>${esc(item.title || cases[i]?.[0] || "旧案例")}</b>　<span class="tag">${states[status]}</span>
+ <div><small>${new Date(updated).toLocaleString()} · ${item.level ? esc(item.level+" · "+item.customer)+" · " : ""}${esc(persona)} · ${ai ? "AI" : "离线"} · ${rounds} 轮</small></div></div>
  <div class="row">${score != null ? `<strong>${score} 分</strong><small>${esc(result)}</small>` : ""}
  <button onclick="openSession('${id}')">${action}</button>
  ${["active", "paused"].includes(status) ? `<button class="muted" onclick="manage('${id}',${version},'abandon')">放弃</button>` : ""}
@@ -107,7 +107,7 @@ function filterHistory() {
         `<div><small>${label}</small><br><strong>${n}</strong></div>`,
     )
     .join("")}</div>
- ${recent.length ? `<hr><small>最近 ${recent.length} 次成绩　从早到晚 · 点击查看报告</small><div class="trend">${recent.map((x) => `<button title="${esc(cases[x.i][0])}" onclick="openSession('${x.id}')">${x.score}<span style="height:${2 + x.score * 0.7}px"></span></button>`).join("")}</div>` : ""}`;
+ ${recent.length ? `<hr><small>最近 ${recent.length} 次成绩　从早到晚 · 点击查看报告</small><div class="trend">${recent.map((x) => `<button title="${esc(x.title || cases[x.i][0])}" onclick="openSession('${x.id}')">${x.score}<span style="height:${2 + x.score * 0.7}px"></span></button>`).join("")}</div>` : ""}`;
   $("entries").innerHTML =
     filtered
       .filter(

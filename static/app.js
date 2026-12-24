@@ -1,3 +1,4 @@
+let templates = [], level = "中级";
 let cases = [],
   persona = "平和";
 const $ = (id) => document.getElementById(id),
@@ -18,34 +19,56 @@ function home() {
   session = null;
   scrollTo(0, 0);
   $("app").innerHTML =
-    '<div class="hero"><small>网点实训　 /　 综合演练</small><h1>先听客户说，再判断风险</h1><p>从一笔柜面业务开始，逐步了解真实需求，和客户一起找到安全的处理办法。</p><button onclick="start(Math.floor(Math.random()*cases.length))">随机挑战　→</button></div><div id="progress"></div><div class="row"><h2>选择训练场景</h2><label>客户性格 <select id="persona"><option>平和</option><option>急躁</option><option>谨慎</option><option>随机</option></select></label><small>共 ' +
-    cases.length +
-    ' 个场景 · 自由对话</small></div><div class="grid">' +
-    cases
-      .map(
-        (a, j) =>
-          `<button class="card" onclick="start(${j})"><div class="row"><span class="tag">${a[1]}</span><small>0${j + 1}　/　${a[2]}</small></div><h3>${a[0]}</h3><p>${a[4]}</p><div class="row"><small>${a[3]}</small><b>开始陪练 →</b></div></button>`,
-      )
-      .join("") +
+    '<div class="hero"><small>网点实训　 /　 综合演练</small><h1>先听客户说，再判断风险</h1><p>从一笔柜面业务开始，逐步了解真实需求，和客户一起找到安全的处理办法。</p><button onclick="challenge()">随机挑战　→</button></div><div id="progress"></div><div class="row options"><h2>选择训练场景</h2><label>训练模式 <select id="level" onchange="changeLevel()"><option>初级</option><option>中级</option><option>高级</option><option>经典</option></select></label><label>客户性格 <select id="persona"><option>平和</option><option>急躁</option><option>谨慎</option><option>随机</option></select></label></div><p id="guide"></p><div class="grid" id="cards">' +
     '</div><p style="margin-top:20px">所有案例均为虚构练习。仅输入模拟信息，请勿填写真实客户资料。' +
     (ai
       ? "对话将发送至配置的模型服务。"
       : "离线版按关键词模拟客户与评分，适合体验流程。") +
     "</p>";
   $("app").insertAdjacentHTML("beforeend", '<section id="history"></section>');
+  $("level").value = level;
+  $("persona").value = preferred;
+  changeLevel();
   dashboard();
   recordsPanel();
 }
-function start(j, replay = false) {
-  if (!replay) persona = $("persona")?.value || "平和";
+let preferred = "平和";
+function changeLevel() {
+  level = $("level").value;
+  const fixed = level === "经典";
+  const list = fixed ? cases.map((a, base) => ({base, title: a[0]})) : templates;
+  $("guide").textContent = {
+    初级: "动态案例 · 简报附核查提示，适合熟悉业务。",
+    中级: "动态案例 · 每次生成新的客户与交易细节，提供完整简报。",
+    高级: "动态案例 · 只提供基本业务信息，请独立核查。",
+    经典: "固定案例 · 保留原版客户、金额和情节。"
+  }[level];
+  $("cards").innerHTML = list.map(({base, title}, n) => {
+    const a = cases[base];
+    return `<button class="card" onclick="start(${base},false,${n})">
+      <div class="row"><span class="tag">${esc(a[1])}</span><small>${String(n+1).padStart(2,"0")}　/　${fixed ? a[2] : level}</small></div>
+      <h3>${esc(title)}</h3><p>${fixed ? esc(a[4]) : esc(descriptions[base])}</p>
+      <div class="row"><small>${fixed ? esc(a[3]) : "动态生成"}</small><b>开始陪练 →</b></div></button>`;
+  }).join("");
+}
+const descriptions = ["接待办理现金支取的新客户，可查询账户流水。","了解客户的开户需求和账户使用安排。","接待希望尽快完成转账的客户。","核查追加资金的用途和收款信息。","处理手机银行退款咨询。","了解家庭缴费需求，协助确认付款安排。","根据项目资料核对尾款和收款信息。"];
+function challenge() {
+  const n = Math.floor(Math.random() * (level === "经典" ? cases : templates).length);
+  start(level === "经典" ? n : templates[n].base, false, n);
+}
+function start(j, replay = false, n = 0) {
+  if (!replay) persona = preferred = $("persona")?.value || "平和";
   if (persona === "随机")
     persona = ["急躁", "平和", "谨慎"][Math.floor(Math.random() * 3)];
-  openSession(null, { i: j, ai, persona });
+  const template = replay ? session?.template : level === "经典" ? null : templates[n].key;
+  const options = template ? { template, level: replay ? session.level : level } : {};
+  openSession(null, { i: j, ai, persona, ...options });
 }
 function renderSession(record) {
   session = record;
   i = record.i;
-  c = cases[i];
+  c = record.brief ? [...record.brief] : cases[i];
+  if (record.brief) c[10] = record.takeaway;
   h = record.h;
   persona = record.persona;
   outcome = record.outcome;
@@ -55,7 +78,7 @@ function renderSession(record) {
   }
   scrollTo(0, 0);
   $("app").innerHTML =
-    `<div class="row"><button onclick="pauseSession()">‹ 暂停并返回</button><small>已自动保存　/　${c[1]}</small></div><div class="split"><article><span class="tag">柜面简报</span><h2 style="margin-top:12px">${c[0]}</h2><p>${c[4]}</p><hr><b>你的任务</b><p>以银行员工身份接待客户。用自己的话了解情况，商量下一步，再确认客户的决定。</p>${!i ? '<button onclick="flow()">查询账户流水</button><p id="flow"></p>' : ""}<details><summary>需要一点提示？</summary>先解释询问原因，一次问一件事。遇到抵触，先回应客户的顾虑。</details></article><article><div class="row"><strong>${c[3]} · ${persona}</strong><small id="round"></small></div><div id="log"></div><textarea id="input" maxlength="600" placeholder="输入你想对客户说的话…" rows="2"></textarea><div id="notice" role="status"></div><div class="row"><button id="end" onclick="run(true)">结束并复盘</button><button class="primary" id="send" onclick="run(false)">发送 ↑</button></div></article></div>`;
+    `<div class="row"><button onclick="pauseSession()">‹ 暂停并返回</button><small>已自动保存　/　${esc(c[1])}</small></div><div class="split"><article><span class="tag">柜面简报${record.level ? " · "+esc(record.level) : ""}</span><h2 style="margin-top:12px">${esc(c[0])}</h2><p>${esc(c[4])}</p><hr><b>你的任务</b><p>以银行员工身份接待客户。用自己的话了解情况，商量下一步，再确认客户的决定。</p>${!i ? '<button onclick="flow()">查询账户流水</button><p id="flow"></p>' : ""}<details ${record.level === "高级" ? "hidden" : ""}><summary>需要一点提示？</summary>先解释询问原因，一次问一件事。遇到抵触，先回应客户的顾虑。</details></article><article><div class="row"><strong>${esc(c[3])} · ${persona}</strong><small id="round"></small></div><div id="log"></div><textarea id="input" maxlength="600" placeholder="输入你想对客户说的话…" rows="2"></textarea><div id="notice" role="status"></div><div class="row"><button id="end" onclick="run(true)">结束并复盘</button><button class="primary" id="send" onclick="run(false)">发送 ↑</button></div></article></div>`;
   $("input").onkeydown = (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -64,7 +87,7 @@ function renderSession(record) {
   };
   draw();
   if (session.provisional) showConfirmation();
-  if (session.flow) $("flow").innerText = c[16];
+  if (session.flow) $("flow").innerText = session.statement || c[16];
   if (outcome) {
     $("end").innerText = "继续评分";
     $("notice").innerText = session.label + " · 对话已保存，点击继续评分。";
@@ -132,6 +155,7 @@ function clearRecords() {
   }
 }
 function openRecord(j) {
+  session = null;
   const item = records()[j];
   i = item.i;
   c = cases[i];
@@ -140,6 +164,7 @@ function openRecord(j) {
   review(item.r, item.ai);
 }
 async function init() {
+  templates = await (await fetch("/case-templates")).json();
   cases = await (await fetch("/static/cases.json")).json();
   ai = await (await fetch("/mode")).json();
   $("mode").innerText = ai ? "AI 陪练 · OpenAI" : "离线演练";
@@ -193,6 +218,7 @@ async function update(action, text) {
     action,
     text,
   });
+  if (session.brief) c[10] = session.takeaway;
   h = session.h;
   outcome = session.outcome;
 }
@@ -221,7 +247,7 @@ async function flow() {
   controls(true);
   try {
     await update("flow");
-    $("flow").innerText = c[16];
+    $("flow").innerText = session.statement || c[16];
   } catch (e) {
     $("notice").innerText = e.message;
   } finally {

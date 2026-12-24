@@ -11,6 +11,7 @@ from flask import abort, current_app, jsonify, request
 from agents import LIMIT, NORMAL, OUTCOMES, PENDING_REQUEST, generate
 from rubric import patterns
 from behavior import initial
+from case_engine import generate_case, LEVELS, TEMPLATES
 
 
 def connect():
@@ -49,7 +50,15 @@ def load(sid):
 
 def public(session):
     # Keep simulation inputs out of live API responses.
-    return {k: v for k, v in session.items() if k != "trace"}
+    result = {k: v for k, v in session.items() if k not in ("trace", "snapshot")}
+    if "snapshot" in session:
+        case = session["snapshot"]
+        result["brief"] = case[:6]
+        if session["flow"]:
+            result["statement"] = case[16]
+        if session["status"] == "done":
+            result["takeaway"] = case[10]
+    return result
 
 
 def register(app, cases, settings):
@@ -57,11 +66,17 @@ def register(app, cases, settings):
     lock = threading.Lock()
     active = set()
 
+    @app.get("/case-templates")
+    def catalog():
+        return jsonify([dict(key=k, title=v["title"], base=v["base"])
+                        for k, v in TEMPLATES.items()])
+
     @app.get("/sessions")
     def listing():
         with closing(connect()) as db:
             rows = db.execute("""SELECT id,version,updated,
-                payload->>'$.i' AS i, payload->>'$.persona' AS persona,
+                payload->>'$.i' AS i, payload->>'$.snapshot[0]' AS title,
+                payload->>'$.snapshot[2]' AS level, payload->>'$.snapshot[3]' AS customer, payload->>'$.persona' AS persona,
                 payload->>'$.ai' AS ai, payload->>'$.status' AS status,
                 payload->>'$.score' AS score, payload->>'$.r.outcome' AS result,
                 (json_array_length(payload,'$.h')-1)/2 AS rounds
@@ -83,9 +98,18 @@ def register(app, cases, settings):
         client, _ = settings()
         if data.get("ai") is not (client is not None):
             abort(409, "服务模式已变更，请刷新。")
-        return jsonify(public(save(dict(trace=initial(persona), id=uuid.uuid4().hex, version=0, status="active",
+        extra = {}
+        case = cases[i]
+        if "template" in data or "level" in data:
+            key, level = data.get("template"), data.get("level")
+            if (not isinstance(key, str) or key not in TEMPLATES or
+                    TEMPLATES[key]["base"] != i or level not in LEVELS):
+                abort(400)
+            case = generate_case(cases, key, level)
+            extra = dict(snapshot=case, template=key, level=level)
+        return jsonify(public(save(dict(**extra, trace=initial(persona), id=uuid.uuid4().hex, version=0, status="active",
                                  i=i, persona=persona, ai=client is not None,
-                                 h=[cases[i][5]], flow=False, outcome=None))))
+                                 h=[case[5]], flow=False, outcome=None))))
 
     @app.post("/sessions/<sid>")
     def update(sid):
@@ -151,7 +175,7 @@ def confirmed_plan(i, history, trace=None):
 def advance(s, data, cases, client, model):
     action, status = data.get("action"), s["status"]
     i, h = s["i"], s["h"]
-    case = cases[i]
+    case = s.get("snapshot", cases[i])
     if status in ("done", "abandoned"):
         abort(409, "本次训练已结束。")
     if action == "abandon":

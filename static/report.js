@@ -59,7 +59,7 @@ function review(r, mode = ai) {
  ${dialogueReport(r, turns, mode)}
  ${r.actions ? `<details><summary>评分明细与遗漏项</summary><small>每项只计一次，各维度独立封顶、最低为零。系统操作单列。</small>${r.actions.map((a) => `<div class="row rule"><span>${esc(a.label)} · ${a.turn ? "第 " + Number(a.turn) + " 轮" : a.system ? "查询记录" : "未识别"}</span><b>${a.turn || a.system ? (a.points > 0 ? "+" : "") + Number(a.points) : "0 / " + Number(a.points)}</b></div>`).join("")}</details>` : ""}
 
- <hr><b>案例要点</b><p>${esc(c[10])}</p><small>评分仅用于练习，实际业务按本行制度执行。</small></article>
+ ${session?.brief ? `<hr><b>本次案例 · ${esc(session.level)}</b><p>${esc(c[3])}　${esc(c[4])}</p>${session.statement ? `<p>${esc(session.statement)}</p>` : ""}` : ""}<hr><b>案例要点</b><p>${esc(c[10])}</p><small>评分仅用于练习，实际业务按本行制度执行。</small></article>
  <div class="row controls"><button onclick="home()">返回场景库</button><button class="primary" onclick="start(i,true)">再练一次</button></div></section>`;
   scrollTo(0, 0);
 }

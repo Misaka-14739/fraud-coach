@@ -423,3 +423,10 @@ select {
   .turn p, .shifts { margin: 4px 0; }
   .shifts div, .coach { padding: 3px; }
 }
+.options {flex-wrap:wrap; justify-content:flex-start; gap:12px 22px}
+.options h2 {margin-right:auto}
+.options label {white-space:nowrap}
+#guide {margin:4px 0 18px; color:#506984; font-size:15px}
+#cards .card {display:flex; flex-direction:column}
+#cards .card .row {width:100%}
+#cards .card .row:last-child {margin-top:auto}
