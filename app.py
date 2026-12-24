@@ -7,6 +7,9 @@ import openai
 from dotenv import load_dotenv
 from flask import Flask, abort, jsonify, request
 
+from training import register
+from werkzeug.exceptions import HTTPException
+import sqlite3
 from agents import generate, OUTCOMES, LIMIT
 
 ROOT = Path(__file__).resolve().parent
@@ -20,6 +23,39 @@ if os.getenv("ENABLE_AI", "").lower() == "true":
     if not os.getenv("OPENAI_API_KEY"):
         raise SystemExit("请先在 .env 中填写 OPENAI_API_KEY，或关闭 ENABLE_AI")
     client = openai.OpenAI(timeout=45, max_retries=0, base_url="https://api.openai.com/v1")
+
+
+app.config["TRAINING_DB"] = ROOT / "training.sqlite3"
+register(app, cases, lambda: (client, model))
+
+
+@app.after_request
+def no_cache(response):
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.errorhandler(HTTPException)
+def http_error(error):
+    return jsonify(error=error.description), error.code
+
+
+@app.errorhandler(sqlite3.Error)
+def database_error(error):
+    return jsonify(error="读写训练数据库失败，请检查目录写入权限与可用空间。"), 503
+
+
+@app.errorhandler(ValueError)
+@app.errorhandler(openai.OpenAIError)
+def inference_error(error):
+    message = "模型调用或评分校验失败，请检查模型权限并重试。"
+    if isinstance(error, openai.AuthenticationError):
+        message = "密钥验证失败，请检查 .env 并重启。"
+    elif isinstance(error, openai.RateLimitError):
+        message = "请检查 API 额度或稍后再试。"
+    elif isinstance(error, openai.APIConnectionError):
+        message = "无法连接 OpenAI，请检查网络。"
+    return jsonify(error=message), 502
 
 
 @app.before_request
@@ -59,18 +95,8 @@ def agent():
     if (len(history)//2 > LIMIT or not isinstance(outcome, str) or outcome not in OUTCOMES
             or persona not in ("平和", "急躁", "谨慎")):
         abort(400)
-    try:
-        return jsonify(generate(client, model, i, cases[i], history, end,
-                                i == 0 and data.get("flow") is True, outcome, persona))
-    except openai.AuthenticationError:
-        message = "密钥验证失败，请检查 .env 并重启"
-    except openai.RateLimitError:
-        message = "请检查 API 额度或稍后再试"
-    except openai.APIConnectionError:
-        message = "无法连接 OpenAI，请检查网络后重试"
-    except (openai.OpenAIError, ValueError):
-        message = "模型调用或评分校验失败，请检查模型权限并重试"
-    return jsonify(error=message), 502
+    return jsonify(generate(client, model, i, cases[i], history, end,
+                            i == 0 and data.get("flow") is True, outcome, persona))
 
 
 if __name__ == "__main__":

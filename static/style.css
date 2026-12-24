@@ -313,3 +313,72 @@ select {
   background: white;
   font: inherit;
 }
+#history,
+.resume {
+  margin: 24px 0;
+}
+.resume {
+  border-left: 5px solid #00796b;
+}
+.resume a {
+  color: #00796b;
+}
+.entry {
+  padding: 14px 0;
+}
+.entry + .entry {
+  border-top: 1px solid #e6ecef;
+}
+.muted {
+  color: #657585;
+  background: none;
+  padding: 6px;
+}
+#history .row,
+.entry,
+.entry .row {
+  flex-wrap: wrap;
+}
+#stats {
+  margin: 14px 0;
+}
+.summaryStats,
+.trend {
+  display: flex;
+  gap: 10px;
+  text-align: center;
+}
+.summaryStats > div {
+  flex: 1;
+}
+.summaryStats strong {
+  font-size: 26px;
+}
+.trend {
+  align-items: end;
+  margin-top: 12px;
+  gap: 5px;
+}
+.trend button {
+  background: transparent;
+  flex: 1;
+  max-width: 100px;
+  padding: 0;
+  font-size: 13px;
+}
+.trend span {
+  display: block;
+  background: #24a491;
+  margin-top: 5px;
+  border-radius: 5px 5px 0 0;
+}
+
+@media print {
+  .brief .evidence {
+    display: none;
+  }
+}
+.controls,
+.controls .row {
+  flex-wrap: wrap;
+}

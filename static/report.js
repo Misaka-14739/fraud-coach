@@ -47,14 +47,14 @@ function review(r, mode = ai) {
     }
   const ordered = [...turns].sort(([a], [b]) => a - b);
   $("app").innerHTML = `<section class="report">
- <div class="row controls"><button onclick="home()">‹ 场景库</button><button onclick="printReport()">打印 / 保存 PDF</button></div>
+ <div class="row controls"><button onclick="home()">‹ 场景库</button><div class="row"><button onclick="printSummary()">打印摘要</button><button onclick="printReport()">完整报告 / PDF</button></div></div>
  <div class="hero"><small>${esc(c[0])}　 /　${mode ? "AI 复盘" : "离线规则估分"}　·　${(h.length - 1) / 2} 轮</small>
  <div class="score"><strong>${total}</strong> / 100 分　<span class="tag">${grade}</span>　${esc(r.outcome || "历史复盘")}</div>
  ${esc(r.summary)}${r.reason ? `<div><small>结束原因　${esc(r.reason)}</small></div>` : ""}</div>
  <article><div class="row"><h3>六维能力</h3><small>雷达图按各项得分率展示</small></div>
  <div class="metrics">${radar(r.rows, labels)}<div>${r.rows.map((x, n) => `<div class="row"><span>${n === 3 && r.normal ? "业务处理" : names[n]}</span><b>${x.score} / ${max[n]}</b></div><div class="track"><div style="width:${(100 * x.score) / max[n]}%"></div></div>`).join("")}</div></div></article>
  <div class="grid insights">${["值得保持", "需要留意", "下次可以这样说"].map((s, n) => `<article><h3>${s}</h3>${esc([r.good || r.rows.find((x, j) => x.score >= max[j] * 0.8)?.tip || "可展开下方记录，回看本次沟通。", r.issue || r.rows.find((x, j) => x.score < max[j])?.tip || "继续保持核实习惯。", r.rewrite][n])}</article>`).join("")}</div>
- <article><h3>关键对话复盘</h3>${
+ <article class="evidence"><h3>关键对话复盘</h3>${
    ordered
      .map(
        ([k, items]) =>
@@ -72,9 +72,23 @@ function review(r, mode = ai) {
   scrollTo(0, 0);
 }
 
-function printReport(){
- const closed=[...document.querySelectorAll('.report details:not([open])')]
- closed.forEach(el=>el.open=true)
- window.addEventListener('afterprint',()=>closed.forEach(el=>el.open=false),{once:true})
- window.print()
+function printReport() {
+  const closed = [...document.querySelectorAll(".report details:not([open])")];
+  closed.forEach((el) => (el.open = true));
+  window.addEventListener(
+    "afterprint",
+    () => closed.forEach((el) => (el.open = false)),
+    { once: true },
+  );
+  window.print();
+}
+
+function printSummary() {
+  document.body.classList.add("brief");
+  window.addEventListener(
+    "afterprint",
+    () => document.body.classList.remove("brief"),
+    { once: true },
+  );
+  window.print();
 }

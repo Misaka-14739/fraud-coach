@@ -12,11 +12,13 @@ let ai = false,
   h,
   outcome,
   busy = false,
-  report;
+  session;
 function home() {
   h = null;
+  session = null;
+  scrollTo(0, 0);
   $("app").innerHTML =
-    '<div class="hero"><small>网点实训　 /　 综合演练</small><h1>先听客户说，再判断风险</h1><p>从一笔柜面业务开始，逐步了解真实需求，和客户一起找到安全的处理办法。</p><button onclick="start(Math.floor(Math.random()*cases.length))">随机挑战　→</button></div><div class="row"><h2>选择训练场景</h2><label>客户性格 <select id="persona"><option>平和</option><option>急躁</option><option>谨慎</option><option>随机</option></select></label><small>共 ' +
+    '<div class="hero"><small>网点实训　 /　 综合演练</small><h1>先听客户说，再判断风险</h1><p>从一笔柜面业务开始，逐步了解真实需求，和客户一起找到安全的处理办法。</p><button onclick="start(Math.floor(Math.random()*cases.length))">随机挑战　→</button></div><div id="progress"></div><div class="row"><h2>选择训练场景</h2><label>客户性格 <select id="persona"><option>平和</option><option>急躁</option><option>谨慎</option><option>随机</option></select></label><small>共 ' +
     cases.length +
     ' 个场景 · 自由对话</small></div><div class="grid">' +
     cases
@@ -30,19 +32,30 @@ function home() {
       ? "对话将发送至配置的模型服务。"
       : "离线版按关键词模拟客户与评分，适合体验流程。") +
     "</p>";
+  $("app").insertAdjacentHTML("beforeend", '<section id="history"></section>');
+  dashboard();
   recordsPanel();
 }
 function start(j, replay = false) {
   if (!replay) persona = $("persona")?.value || "平和";
   if (persona === "随机")
     persona = ["急躁", "平和", "谨慎"][Math.floor(Math.random() * 3)];
-  i = j;
+  openSession(null, { i: j, ai, persona });
+}
+function renderSession(record) {
+  session = record;
+  i = record.i;
   c = cases[i];
-  h = [c[5]];
-  outcome = null;
-  report = null;
+  h = record.h;
+  persona = record.persona;
+  outcome = record.outcome;
+  if (record.status === "done") {
+    review(record.r, record.ai);
+    return;
+  }
+  scrollTo(0, 0);
   $("app").innerHTML =
-    `<div class="row"><button onclick="if(!busy&&confirm('退出将清空本次对话，确定退出？'))home()">‹ 场景库</button><small>模拟训练　/　${c[1]}</small></div><div class="split"><article><span class="tag">柜面简报</span><h2 style="margin-top:12px">${c[0]}</h2><p>${c[4]}</p><hr><b>你的任务</b><p>以银行员工身份接待客户。用自己的话了解情况，商量下一步，再确认客户的决定。</p>${!i ? '<button onclick="flow()">查询账户流水</button><p id="flow"></p>' : ""}<details><summary>需要一点提示？</summary>先解释询问原因，一次问一件事。遇到抵触，先回应客户的顾虑。</details></article><article><div class="row"><strong>${c[3]} · ${persona}</strong><small id="round"></small></div><div id="log"></div><textarea id="input" maxlength="600" placeholder="输入你想对客户说的话…" rows="2"></textarea><div id="notice"></div><div class="row"><button id="end" onclick="run(true)">结束并复盘</button><button class="primary" id="send" onclick="run(false)">发送 ↑</button></div></article></div>`;
+    `<div class="row"><button onclick="pauseSession()">‹ 暂停并返回</button><small>已自动保存　/　${c[1]}</small></div><div class="split"><article><span class="tag">柜面简报</span><h2 style="margin-top:12px">${c[0]}</h2><p>${c[4]}</p><hr><b>你的任务</b><p>以银行员工身份接待客户。用自己的话了解情况，商量下一步，再确认客户的决定。</p>${!i ? '<button onclick="flow()">查询账户流水</button><p id="flow"></p>' : ""}<details><summary>需要一点提示？</summary>先解释询问原因，一次问一件事。遇到抵触，先回应客户的顾虑。</details></article><article><div class="row"><strong>${c[3]} · ${persona}</strong><small id="round"></small></div><div id="log"></div><textarea id="input" maxlength="600" placeholder="输入你想对客户说的话…" rows="2"></textarea><div id="notice" role="status"></div><div class="row"><button id="end" onclick="run(true)">结束并复盘</button><button class="primary" id="send" onclick="run(false)">发送 ↑</button></div></article></div>`;
   $("input").onkeydown = (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -50,9 +63,19 @@ function start(j, replay = false) {
     }
   };
   draw();
-}
-function flow() {
-  $("flow").innerText = c[16];
+  if (session.provisional) showConfirmation();
+  if (session.flow) $("flow").innerText = c[16];
+  if (outcome) {
+    $("end").innerText = "继续评分";
+    $("notice").innerText = session.label + " · 对话已保存，点击继续评分。";
+  }
+  if (record.status === "abandoned") {
+    $("input")
+      .parentElement.querySelectorAll("textarea,button")
+      .forEach((el) => (el.hidden = true));
+    $("notice").innerText = "已放弃 · 仅供回看";
+  }
+  controls(false);
 }
 function bubbles() {
   return h
@@ -84,28 +107,14 @@ function records() {
     return [];
   }
 }
-function save(r) {
-  try {
-    localStorage.setItem(
-      key,
-      JSON.stringify(
-        [
-          { i, h, r, ai, persona, time: new Date().toLocaleString() },
-          ...records(),
-        ].slice(0, 20),
-      ),
-    );
-  } catch {
-    alert("浏览器存储不可用，本次报告未保存。");
-  }
-}
 function recordsPanel() {
   const list = records();
+  if (!list.length) return;
   $("app").insertAdjacentHTML(
     "beforeend",
-    '<hr><div class="row"><h2>训练记录</h2>' +
+    '<hr><div class="row"><h2>旧版记录 · 当前浏览器</h2>' +
       (list.length
-        ? '<button onclick="clearRecords()">清空记录</button>'
+        ? '<button onclick="clearRecords()">清空旧版记录</button>'
         : "") +
       "</div><p>最近 20 次完整对话及评分仅保存在当前浏览器。共用电脑请及时清空。</p>" +
       list
@@ -117,7 +126,7 @@ function recordsPanel() {
   );
 }
 function clearRecords() {
-  if (confirm("删除本浏览器的全部训练记录？")) {
+  if (confirm("删除本浏览器的旧版记录？")) {
     localStorage.removeItem(key);
     home();
   }
@@ -140,25 +149,85 @@ init().catch(
   () => ($("app").innerText = "请运行 app.py 并访问 http://127.0.0.1:8000"),
 );
 
-async function requestTurn(end) {
-  const response = await fetch("/agent", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      i,
-      h,
-      end,
-      ai,
-      flow: Boolean($("flow")?.textContent),
-      outcome: outcome || "manual",
-      persona,
-    }),
-  });
+async function api(url, data) {
+  const response = await fetch(
+    "/sessions" + url,
+    data
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        }
+      : {},
+  );
   if (!response.headers.get("content-type")?.includes("application/json"))
-    throw Error("请求未完成，请检查终端信息。");
-  const result = await response.json();
-  if (!response.ok) throw Error(result.error || "生成失败，请重试");
-  return result;
+    throw Error("请更新后端并重启 Flask。");
+  const value = await response.json();
+  if (!response.ok) throw Error(value.error || "操作失败");
+  return value;
+}
+async function openSession(id, create) {
+  if (busy) return;
+  busy = true;
+  try {
+    const item = await api(id ? "/" + id : "", create);
+    if (!["done", "abandoned"].includes(item.status) && item.ai !== ai)
+      throw Error("请切回原来的运行模式并重启服务后再继续。");
+    renderSession(item);
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    busy = false;
+  }
+}
+function controls(lock) {
+  const frozen = lock || Boolean(outcome) || session.status === "abandoned";
+  $("input").disabled = $("send").disabled = frozen;
+  $("end").disabled = lock;
+  if ($("flow"))
+    $("flow").previousElementSibling.disabled = frozen || session.flow;
+}
+async function update(action, text) {
+  session = await api("/" + session.id, {
+    version: session.version,
+    action,
+    text,
+  });
+  h = session.h;
+  outcome = session.outcome;
+}
+async function pauseSession() {
+  if (busy) return;
+  if (
+    $("input").value.trim() &&
+    !confirm("已完成的轮次会保留，未发送的草稿将丢失。确认返回？")
+  )
+    return;
+  busy = true;
+  controls(true);
+  try {
+    if (session.status === "active") await update("pause");
+    home();
+  } catch (e) {
+    $("notice").innerText = e.message;
+    controls(false);
+  } finally {
+    busy = false;
+  }
+}
+async function flow() {
+  if (busy) return;
+  busy = true;
+  controls(true);
+  try {
+    await update("flow");
+    $("flow").innerText = c[16];
+  } catch (e) {
+    $("notice").innerText = e.message;
+  } finally {
+    busy = false;
+    controls(false);
+  }
 }
 async function run(end) {
   const input = $("input"),
@@ -171,52 +240,52 @@ async function run(end) {
   }
   if (end && text && !confirm("草稿未发送，仍要结束吗？")) return;
   busy = true;
-  $("end").disabled = $("send").disabled = input.disabled = true;
-  if ($("flow")) $("flow").previousElementSibling.disabled = true;
-  let waiting = false;
+  controls(true);
   try {
     if (!end) {
-      h.push(text);
-      waiting = true;
-      $("log").innerHTML = bubbles();
+      $("log").innerHTML =
+        bubbles() + '<div class="bubble me">' + esc(text) + "</div>";
       $("log").scrollTop = 1e6;
       notice.innerText = "客户正在思考…";
-      const data = await requestTurn(false);
-      if (!data.reply || !data.state) throw Error("请同步更新前后端文件");
-      h.push(data.reply);
-      waiting = false;
+      await update("send", text);
       input.value = "";
       draw();
-      if (data.state === "continue") {
+      if (!outcome) {
+        if (session.provisional) {
+          showConfirmation();
+          return;
+        }
         notice.innerText = h.length === 39 ? "下一轮为最后一轮。" : "";
         return;
       }
-      outcome = data.state;
-      notice.innerText = data.label + " · 本次训练结束，即将复盘…";
+      notice.innerText = session.label + " · 已保存，即将复盘…";
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
-    outcome ||= "manual";
     notice.innerText = "正在生成复盘报告…";
-    const result = await requestTurn(true);
-    save(result);
-    review(result);
+    await update("grade");
+    review(session.r, session.ai);
   } catch (e) {
-    if (waiting) {
-      h.pop();
-      draw();
-    }
-    notice.innerText =
-      e.message + (outcome ? " · 已保留对话，可重试评分。" : "");
+    const message = e.message;
+    try {
+      const current = await api("/" + session.id);
+      if (current.version !== session.version) {
+        renderSession(current);
+        if (!$("notice")) return;
+      }
+    } catch {}
+    draw();
+    $("notice").innerText = message + (outcome ? " · 可继续评分。" : "");
   } finally {
     busy = false;
     if ($("end")) {
-      $("end").disabled = false;
+      controls(false);
       if (outcome) $("end").innerText = "重试评分";
-      else {
-        $("send").disabled = input.disabled = false;
-        input.focus();
-        if ($("flow")) $("flow").previousElementSibling.disabled = false;
-      }
+      else $("input").focus();
     }
   }
+}
+
+function showConfirmation() {
+  $("notice").innerText =
+    "客户已接受安排。可请客户复述下一步行动，或直接结束并复盘。";
 }
