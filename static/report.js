@@ -55,6 +55,7 @@ function review(r, mode = ai) {
  <div class="metrics">${radar(r.rows, labels)}<div>${r.rows.map((x, n) => `<div class="row"><span>${n === 3 && r.normal ? "业务处理" : names[n]}</span><b>${x.score} / ${max[n]}</b></div><div class="track"><div style="width:${(100 * x.score) / max[n]}%"></div></div>`).join("")}</div></div></article>
  <div class="grid insights">${["值得保持", "需要留意", "下次可以这样说"].map((s, n) => `<article><h3>${s}</h3>${esc([r.good || r.rows.find((x, j) => x.score >= max[j] * 0.8)?.tip || "可展开下方记录，回看本次沟通。", r.issue || r.rows.find((x, j) => x.score < max[j])?.tip || "继续保持核实习惯。", r.rewrite][n])}</article>`).join("")}</div>
  ${behaviorReport(r.trace)}
+ ${knowledgeCoach(r, mode)}
  <article class="evidence dialogue">
  ${dialogueReport(r, turns, mode)}
  ${r.actions ? `<details><summary>评分明细与遗漏项</summary><small>每项只计一次，各维度独立封顶、最低为零。系统操作单列。</small>${r.actions.map((a) => `<div class="row rule"><span>${esc(a.label)} · ${a.turn ? "第 " + Number(a.turn) + " 轮" : a.system ? "查询记录" : "未识别"}</span><b>${a.turn || a.system ? (a.points > 0 ? "+" : "") + Number(a.points) : "0 / " + Number(a.points)}</b></div>`).join("")}</details>` : ""}
@@ -154,4 +155,54 @@ function dialogueReport(r, turns, mode) {
 
 function expandTurns(open) {
   document.querySelectorAll(".dialogue .turn").forEach(el => el.open = open);
+}
+
+function openEvidenceTurn(n) {
+  const turn = document.querySelectorAll(".dialogue .turn")[n-1];
+  if (!turn) return;
+  turn.open = true;
+  turn.querySelector("summary").focus({preventScroll:true});
+  turn.scrollIntoView({block:"center"});
+}
+
+function knowledgeCoach(r, mode) {
+  if (!mode || !session || h.length < 3) return "";
+  const a = r.coach;
+  const legacy = a && !a.citations;
+  const items = a?.citations || (legacy ? [{reference:a.reference,quote:a.quote}] : []);
+  const n = Number(a?.turn);
+  const entries = items.map(({reference:ref,quote,reason}) => `
+    <div style="border-left:3px solid #8ed9c7;padding-left:16px;margin:18px 0">
+      <span class="tag">${esc(ref.kind || "历史引用")}</span> <b>${esc(ref.section)}</b>
+      ${reason ? `<p>${esc(reason)}</p>` : ""}
+      <details><summary>查看引文及出处</summary>
+        <p>“${esc(quote)}”</p>
+        <small>${esc(ref.source)} · 片段 ${Number(ref.chunk)}</small>
+        <details><summary>展开上下文</summary><p style="white-space:pre-wrap">${esc(ref.text)}</p></details>
+      </details>
+    </div>`).join("");
+  return `<article class="evidence" style="overflow-wrap:anywhere">
+    <div class="row" style="flex-wrap:wrap"><h3>核查依据</h3>
+    ${a ? `<button class="controls" onclick="openEvidenceTurn(${n})">回看第 ${n} 轮 ↓</button>` : ""}</div>
+    ${a ? `<small>${a.hybrid ? "混合检索" : "本地检索"} · ${items.length} 条资料 · ${legacy ? "旧版记录" : "AI 解读，仅供演练"}</small>` : ""}
+    ${entries}
+    ${!a || legacy ? `<div class="controls"><p>说明本次业务为什么要核查，列出可查证的资料。点击后将向 OpenAI 发送检索词、模拟对话和最多 3 条资料，可能计费。仅限获准外发的内容。</p>
+    <button class="primary" onclick="addCoach(this)">${legacy ? "升级为新版核查依据" : "生成核查依据"}</button>
+    <p role="status"></p></div>` : ""}
+    </article>`;
+}
+
+async function addCoach(button) {
+  const original = session, card = button.closest("article");
+  button.disabled = true;
+  card.querySelector("p[role]").textContent = "正在检索并核对依据…";
+  try {
+    const updated = await api("/" + original.id, {action:"coach",upgrade:Boolean(original.r.coach),version:original.version});
+    if (session !== original || !card.isConnected) return;
+    session = updated;
+    card.outerHTML = knowledgeCoach(updated.r,updated.ai);
+  } catch (err) {
+    button.disabled = false;
+    card.querySelector("p[role]").textContent = err.message;
+  }
 }

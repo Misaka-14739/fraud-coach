@@ -1,10 +1,53 @@
 # 守望 · Fraud Coach
 
-面向银行柜面沟通的个人练习项目，使用 Python、Flask、OpenAI SDK、Pydantic 和原生 JavaScript。练习者自行提问，客户逐步透露线索，教练引用员工原话逐项复盘。
+银行柜面反诈沟通陪练。选择一笔虚构业务，用自己的话询问客户，核实线索并商量下一步。练习结束后，可以逐轮查看客户反应、六维得分和支持核查的资料。七类场景中包含正常装修付款，练习时也要避免无依据拒办。
 
-![七个训练场景](docs/home.png)
+## v1.5.0 知识库与复盘
 
-## V1.4 开发版 · 动态案例
+- [本地知识库](docs/knowledge.md) 随项目提供 158 个学习片段，支持按关键词查找原文和出处。
+- [混合检索](docs/hybrid.md) 可选启用 OpenAI 向量服务。试试用“有人让我取钱交给司机，办完给我两百块”比较两种检索。
+- [核查依据](docs/rag-review.md) 在已完成的 AI 报告中按需生成。点击轮次回看原话，展开引文检查依据。生成失败不会改变原评分。
+- 结束判定核对本轮新增线索，区分客户已经形成行动计划与仍在请求协助。
+
+仅供本地单人模拟训练。只使用虚构对话和获准使用的资料。请勿输入客户信息、内部制度或真实流水。练习结果不能用于实际交易决策或员工考核。开发服务仅在本机运行。
+
+## 首次启动
+
+建议 Python 3.12。在 app.py 所在目录执行。首次安装依赖需要联网，下面的本地建库与练习不需要 API 密钥。
+
+Windows PowerShell
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-kb.txt
+.\.venv\Scripts\python.exe knowledge.py build
+.\.venv\Scripts\python.exe app.py
+```
+
+macOS 或 Linux
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt -r requirements-kb.txt
+.venv/bin/python knowledge.py build
+.venv/bin/python app.py
+```
+
+打开 [场景库](http://127.0.0.1:8000/) 或 [知识库](http://127.0.0.1:8000/knowledge)。检索“96110预警来电”应能看到警方提示摘要。按 Ctrl+C 停止。下文用 python 表示项目虚拟环境中的解释器。
+
+## 可选的在线功能
+
+首次配置时将 .env.example 复制为 .env，保留已有配置。填写 OPENAI_API_KEY，设置 ENABLE_AI=true，选择账号支持结构化输出的 OPENAI_MODEL，重启服务。AI 陪练会将案例和模拟对话发送至 OpenAI，可能计费。训练和引用快照以明文保存在本机 SQLite 中。
+
+如需语义检索，先检查 knowledge/library、knowledge/public 和 knowledge/local 下全部资料是否允许外发。停止服务后运行 `python knowledge.py build --online`，再运行 `python app.py`。在线建库会发送片段标题及正文，混合检索会发送查询，生成核查依据会发送模拟对话和最多三条候选资料。向量请求与模型调用可能单独计费。
+
+**已有 158/158 向量的用户可以直接沿用原索引。** 普通 build 会用纯关键词索引替换向量索引。新增资料后按目标模式重建。
+
+## 测试与限制
+
+在项目虚拟环境中运行 `python -m unittest discover -v`。测试使用临时数据库和模拟模型响应。请另行抽查真实模型的引文适用性、正常业务是否过度劝阻及打印版式。资料为学习用节选或摘要，请查验最新有效规定和授权流程。
+
+## V1.4 · 动态案例
 
 在场景库选择训练模式和客户性格，再点击场景或随机挑战。初级有专项提示，中级提供完整简报，高级缩短简报并隐藏提示。经典模式使用原版七个固定案例。难度只改变可见信息，不改变评分、情绪或客户性格。
 
@@ -17,38 +60,6 @@
 ### 验收
 
 执行 python -m unittest -v。用新户大额取现核对简报、开场和流水的金额。暂停后刷新并恢复，核对人物和流水不变。复盘后查看案例信息。模型输入用模拟接口验证，实际模型生成的自然语言仍需抽查。
-
-## 本地启动
-
-建议 Python 3.11 或 3.12。在包含 app.py 的目录打开终端。首次安装依赖需联网。
-
-Windows PowerShell
-
-```powershell
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe app.py
-```
-
-macOS / Linux
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python app.py
-```
-
-浏览器访问 http://127.0.0.1:8000 ，按 Ctrl+C 停止。默认离线模式通过关键词模拟，不调用模型。它可能漏判同义句或误解否定句，不能用于考核。
-
-- PyCharm 打开项目目录，在 Settings → Python Interpreter 选择上述 .venv 的 Python，右键 app.py 运行。
-- VS Code 安装 Python 扩展，打开项目目录，执行 Python: Select Interpreter 选择 .venv，再打开 app.py 并选择 Run Python File。
-- 终端和 IDE 任选一种启动方式。同一端口只能运行一个实例。不要双击 static/index.html。
-
-## 接入 OpenAI
-
-复制 .env.example 为同目录下的 .env（Windows 可执行 Copy-Item .env.example .env，macOS/Linux 用 cp .env.example .env）。只编辑 .env，填入自己的 API Key，把 ENABLE_AI 改为 true，重启服务并刷新页面。系统已有的同名环境变量优先。默认 gpt-4.1-mini，可改为账号可用且支持 Chat Completions 结构化输出的模型。
-
-右上角 AI 陪练标识仅代表配置已启用。首次验证可选“新户大额取现”，发一句“我理解您赶时间，能说说这笔钱的来源吗？”，收到回复后结束复盘。成功显示六项报告即可验证两条真实调用路径。每轮和复盘各最多请求一次，部分抵触反应由本地规则生成，完整历史会重复发送，按 API 用量计费。请在 OpenAI 平台检查额度和用量。
 
 ## V1.3 · 客户状态与对话深度复盘
 
@@ -74,44 +85,3 @@ python3 -m venv .venv
 - 首页可按场景、状态筛选，查看按场景统计的已完成次数、平均分、最高分及最近 10 次成绩。放弃后可以回看，单条删除不可撤销。旧版报告仍保存在原浏览器和原站点下，单独展示，不自动迁移，清除站点数据会丢失旧报告。
 - 当模型判定成功或部分劝阻时，如果本轮没有匹配到行动计划提问，先留一次补问机会。可以直接结束并保留候选结局。继续交流后会根据新回复重新判断。第 20 轮直接结束。补问识别采用关键词，可能有误判。打印可选择摘要或完整报告。
 - training.py 通过 POST /sessions 创建会话，GET /sessions 读取列表，GET /sessions/<id> 恢复会话，POST /sessions/<id> 处理发言、查询、暂停、放弃、评分和删除。数据库用 id 定位训练，version 防止旧页面覆盖，updated 给历史排序，payload 保存对话及报告。评分中断可继续评分。单进程设计，未实现多人账号隔离。
-
-## 升级与验证
-
-从旧版升级时，先按 Ctrl+C 停止服务。备份原项目后，解压更新包，把其中的文件与 static、docs 文件夹合并复制到 app.py 所在目录，覆盖同名文件。保留本地 .env 和 .venv，不需要重装依赖。重新运行 python app.py 并按 Ctrl+F5 刷新。同一个浏览器和地址下可读取旧记录。旧报告保留原分数，不补算新规则。
-
-1. 复盘页用得分率绘制雷达图，列出长处、问题和替代话术。点击轮次查看员工原话和当时的客户回复。打印时展开全部记录，可在浏览器选保存为 PDF。练习等级按 90、70、60 分划分。
-2. 调用客户模型时同时返回回答、候选结局和核查轮次。agents.py 检查阶段和证据轮次。成功与部分劝阻均需要至少两轮事实依据、解释和安排。客户犹豫或只说谢谢应继续沟通。明确离开、确认交接可单独结束。第 20 轮无其他结局则按上限结束。可提前手动提交。自动复盘会产生一次教练调用，失败可点重试评分。
-3. 教练返回行为编号、证据轮次和简评。rubric.py 按固定分值去重、校验轮次并计算六维成绩。失当表达扣 5 分，之后修复加 3 分。取现题的流水查询只读取页面操作，每次练习最多加 5 分。结局不直接决定成绩。模型对行为的识别仍可能波动，不能用于正式考核。
-   - 工程尾款题的合同对照共 10 分。提出具体核对要求得 2 分，问清收款账户与合同是否一致得 3 分，问清尾款金额和付款时间的核对结果得 5 分。只约定稍后核对不能替代实际核对结果。
-   - 常规题征询办理意愿占 5 分，员工询问办理安排、客户明确说出先核对再办理可再得 5 分。以上合同对照和行动计划按当轮问答用文本规则识别，可能漏判不同表述。风险题仍要求员工主动引导客户说明行动计划。已保存报告不重新计分。
-4. 可切换平和、急躁、谨慎或随机性格。新增工程尾款常规交易，核查后合理办理可得分。离线版只有有限的性格分支，按关键词识别。新案例追加到 static/cases.json，还要在 rubric.FACTS 同步定义四个核查项。常规题索引为 6，另加常规题时需同步调整 agents.py 和 rubric.py 的判断。
-
-![离线示例报告](docs/report.png)
-
-## 代码和测试
-
-- app.py 提供 GET /mode 以及 POST /agent。本地和 OpenAI 模式都需要本机 Python 服务。AI 模式每轮发送完整对话，不额外调用模型判断结局。
-- static/app.js 管理练习状态，static/history.js 展示本机存档和成绩，static/report.js 生成报告。重新排序案例会影响旧记录的场景匹配。
-- 在激活的环境运行 python -m unittest -v。测试使用模拟 HTTP 响应，无须真实密钥。实际 AI 验收可先直接断言被骗，再道歉修复，逐步核实，最后协商暂停和核实方案。检查报告是否引用两轮原话并分别计分。
-- 离线验收可选平和性格的新户取现，查询流水，逐句输入「请问用途」「资金来源呢」「这和登记用途不符，有损失风险」「建议暂缓，请主管核实，可以吗」。再发「您接下来打算怎么做？」应自动复盘。改为最后只说「我理解您」应继续。
-
-仅供本地单人演示。公开前端包含练习线索，历史可修改，无账号、生产级审计或防作弊机制。开启 AI 会将模拟对话与相关练习内容发送至 OpenAI。只使用虚构数据，勿输入真实客户或银行内部信息。不要把开发服务暴露到公网。
-
-## 放到 GitHub 前
-
-确认实习单位对项目归属及公开展示的规定。只上传本目录中的可公开代码和虚构素材。不要上传原始案例、工作截图、客户信息、密钥、虚拟环境或 IDE 配置。README 可补充自己的设计取舍、测试结果与 AI 辅助范围。创建空仓库后，在独立解压的项目目录执行：
-
-```bash
-git init
-git add .gitignore .env.example README.md requirements.txt agents.py app.py behavior.py rubric.py training.py test_app.py test_training.py static docs
-git diff --cached --name-only
-```
-
-确认列表中没有 .env 或敏感文件，再提交并将下方 URL 换成自己的仓库地址。
-
-```bash
-git commit -m "Build local fraud prevention role-play trainer"
-git branch -M main
-git remote add origin https://github.com/YOUR_NAME/fraud-coach.git
-git push -u origin main
-```

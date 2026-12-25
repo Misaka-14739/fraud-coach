@@ -5,6 +5,9 @@ import sqlite3
 import threading
 import time
 import uuid
+
+import knowledge
+from rag_review import coach
 from contextlib import closing
 
 from flask import abort, current_app, jsonify, request
@@ -124,6 +127,21 @@ def register(app, cases, settings):
             session = load(sid)
             if session["version"] != data.get("version"):
                 abort(409, "另一页面已更新记录，请刷新后继续。")
+            if data.get("action") == "coach":
+                if session["status"] != "done" or len(session["h"]) < 3:
+                    abort(409, "请完成至少一轮对话并先生成评分。")
+                prior = session["r"].get("coach")
+                if prior and (prior.get("citations") or data.get("upgrade") is not True):
+                    return jsonify(public(session))
+                client, model = settings()
+                if not session["ai"] or client is None:
+                    abort(409, "仅 AI 演练支持知识库复盘。")
+                case = session.get("snapshot", cases[session["i"]])
+                session["r"]["coach"] = coach(
+                    session, case, client, model, app.config.get("KB_DB", knowledge.DB))
+                if prior:
+                    session["r"]["legacy_coach"] = prior
+                return jsonify(public(save(session)))
             if data.get("action") == "delete":
                 with closing(connect()) as db, db:
                     db.execute("DELETE FROM sessions WHERE id=?", (sid,))
@@ -151,11 +169,21 @@ def suggested_check(history):
     return False
 
 
+def current_clue(history, trace):
+    """Full traces contain the opening and one point per completed turn."""
+    if not trace:
+        return False
+    if "开场" in trace[0].get("events", []) and len(trace) != 1 + len(history) // 2:
+        return False  # No aligned point for this reply. Do not reuse the last one.
+    fact = trace[-1].get("fact")
+    return fact is not None and all(p.get("fact") != fact for p in trace[:-1])
+
+
 def confirmed_plan(i, history, trace=None):
     """Recognize explicit teach-back even when the model omitted turn references."""
     if i == NORMAL or len(history) < 7:
         return False
-    if trace and trace[-1].get("fact") is not None:
+    if current_clue(history, trace):
         return False
     answer = history[-1]
     if re.search(PENDING_REQUEST, answer):
@@ -201,14 +229,13 @@ def advance(s, data, cases, client, model):
         state = reply["state"]
         previous = s.pop("provisional", None)
         trace = s.get("trace")
-        new_clue = bool(trace and trace[-1].get("fact") is not None)
         explicit = (state in ("continue", "success", "limit")
-                    and not new_clue and confirmed_plan(i, h, trace))
+                    and confirmed_plan(i, h, trace))
         if explicit:
             state = "success"
             reply["label"] = OUTCOMES[state][0]
         # Preserve the outcome but allow one closing turn for a customer-led plan.
-        complete = explicit and suggested_check(h) and not new_clue
+        complete = explicit and suggested_check(h)
         if (state in ("success", "partial") and not previous and len(h)//2 < LIMIT
                 and not complete and not patterns["plan"].search(text)):
             s["provisional"] = state

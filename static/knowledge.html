@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>反诈知识库 · 守望</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+main, nav {max-width:820px}
+main {padding-top:clamp(28px,6vw,76px)}
+.bar {display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:14px}
+.bar small {flex:1;min-width:185px;line-height:1.6}
+form {display:flex;gap:10px;margin:24px 0 12px}
+input {font:inherit;flex:1;min-width:0;border:1px solid #bacadb;border-radius:10px;padding:14px}
+aside button {font-size:14px;padding:6px 12px;margin:0 6px 6px 0}
+article {margin:16px 0;overflow-wrap:anywhere}
+article p {white-space:pre-wrap;color:#203950}
+#status {margin-top:28px}
+a {color:#08675e}
+</style>
+<header><nav><strong>◇ 守望　反诈知识库</strong><a href="/">返回场景库</a></nav></header>
+<main>
+<span class="tag">本地知识库</span>
+<h1>查询柜面处置要点</h1>
+<p>输入业务线索，查看匹配的资料片段和出处。仅供演练，请勿输入真实客户资料。</p>
+<form><input type="search" aria-label="检索内容" required maxlength="500" placeholder="例如，快递理赔要求共享屏幕"><button class="primary">本地检索</button></form>
+<aside><button>快递退款 800元认证费 屏幕共享</button><button>兼职代收取现</button><button>出借银行账户</button></aside>
+<div class="bar">
+<button type="button" id="hybrid" disabled>混合检索</button>
+<small><span id="info">正在检查向量索引…</span><br>仅点击混合检索时，查询文本会发送至 OpenAI，可能计费。回车和快捷词仅查本地。</small>
+</div>
+<p id="status" role="status"></p><section id="results"></section>
+</main>
+<script>
+const form = document.querySelector("form"), input = form.querySelector("input");
+const statusLine = document.querySelector("#status"), results = document.querySelector("#results");
+for (const button of document.querySelectorAll("aside button")) {
+  button.onclick = () => { input.value = button.textContent; form.requestSubmit(); };
+}
+let sequence = 0;
+const hybridButton = document.querySelector("#hybrid"), info = document.querySelector("#info");
+async function checkIndex() {
+  try {
+    const response = await fetch("/knowledge/status");
+    if (!response.ok) throw Error();
+    const {total, vectors, enabled} = await response.json();
+    const ready = total > 0 && vectors === total;
+    hybridButton.disabled = !ready || !enabled;
+    info.textContent = "向量 " + vectors + " / " + total + " · " +
+      (!ready ? "尚未完成向量索引" : enabled ? "关键词 + 语义检索可用" : "请启用 ENABLE_AI 并重启");
+  } catch {
+    info.textContent = "无法确认索引状态，请检查服务。";
+  }
+}
+checkIndex();
+form.onsubmit = event => { event.preventDefault(); run(false); };
+hybridButton.onclick = async () => {
+  if (!form.reportValidity()) return;
+  hybridButton.disabled = true;
+  try { await run(true); } finally { hybridButton.disabled = false; }
+};
+async function run(hybrid) {
+  const label = hybrid ? "混合检索" : "本地检索";
+  const current = ++sequence;
+  results.replaceChildren();
+  statusLine.textContent = "正在检索…";
+  try {
+    const response = await fetch("/knowledge/search", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({query: input.value, hybrid})
+    });
+    const hits = await response.json();
+    if (current !== sequence) return;
+    if (!response.ok) { statusLine.textContent = hits.error; return; }
+    statusLine.textContent = label + " · " + (hits.length ? "相关片段 · " + hits.length : "未找到匹配资料，请换用更具体的关键词。");
+    for (const hit of hits) {
+      const card = document.createElement("article");
+      for (const [tag, value] of [["h3",hit.section], ["p",hit.text], ["small",hit.source+" · 片段 "+hit.chunk]]) {
+        const node = document.createElement(tag);
+        node.textContent = value;
+        card.append(node);
+      }
+      results.append(card);
+    }
+  } catch {
+    if (current === sequence) statusLine.textContent = "检索失败，请检查本地服务。";
+  }
+};
+</script>
+</html>

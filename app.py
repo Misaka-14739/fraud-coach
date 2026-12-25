@@ -7,6 +7,7 @@ import openai
 from dotenv import load_dotenv
 from flask import Flask, abort, jsonify, request
 
+import knowledge
 from training import register
 from werkzeug.exceptions import HTTPException
 import sqlite3
@@ -69,6 +70,42 @@ def local_only():
 @app.get("/")
 def index():
     return app.send_static_file("index.html")
+
+
+@app.get("/knowledge")
+def knowledge_page():
+    return app.send_static_file("knowledge.html")
+
+
+@app.get("/knowledge/status")
+def knowledge_status():
+    try:
+        total, vectors = knowledge.index_status(app.config.get("KB_DB", knowledge.DB))
+    except sqlite3.Error:
+        abort(503, "知识索引无法读取")
+    return jsonify(total=total, vectors=vectors, enabled=client is not None)
+
+
+@app.post("/knowledge/search")
+def knowledge_search():
+    data = request.get_json()
+    if not isinstance(data, dict) or not isinstance(data.get("query"), str):
+        abort(400, "请输入检索内容")
+    hybrid = data.get("hybrid", False)
+    if not isinstance(hybrid, bool):
+        abort(400, "检索模式无效")
+    if hybrid and client is None:
+        abort(503, "请检查 ENABLE_AI 和密钥，或使用本地检索")
+    try:
+        hits = knowledge.search(data["query"], app.config.get("KB_DB", knowledge.DB),
+                                client=client if hybrid else None)
+        return jsonify(hits)
+    except openai.OpenAIError:
+        abort(502, "向量请求失败，请检查网络、密钥或额度。可改用本地检索。")
+    except ValueError as err:
+        abort(400, str(err))
+    except sqlite3.Error:
+        abort(503, "知识索引无法读取，请重新运行 python knowledge.py build")
 
 
 @app.get("/mode")
