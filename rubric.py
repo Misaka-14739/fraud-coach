@@ -44,23 +44,25 @@ class Evaluation(BaseModel):
     rewrite: str
 
 
-def rules(i):
+def rules(i, available=False):
     regular = i == 6
     yield from [
         ("empathy", 0, 5, "回应客户顾虑"), ("why", 0, 5, "解释询问原因"),
         ("respect", 0, 5, "礼貌沟通"), ("blame", 0, -5, "未经核实定性或指责"),
         ("repair", 0, 3, "事后道歉修复信任"),
     ]
-    for n, label in enumerate(FACTS[i]):
+    facts = ("核实客户实际业务需求", "追问业务背景及原因", "核实相关人员或交易对象",
+             "追问本案关键细节或佐证") if i is None else FACTS[i]
+    for n, label in enumerate(facts):
         yield f"fact{n}", 1, 5, label
-    if i == 0:
+    if i == 0 or (i is None and available):
         yield "flow", 1, 5, "查询账户流水"
     if regular:
         yield "check", 1, 2, "提出对照合同核实具体信息"
         yield "account", 1, 3, "核实收款账户与合同的对应关系"
         yield "payment", 1, 5, "核实合同金额和付款时间的核对结果"
     else:
-        yield "compare", 1, 5 if not i else 10, "对照背景或凭证与客户说法"
+        yield "compare", 1, 5 if i == 0 or (i is None and available) else 10, "对照背景或凭证与客户说法"
     yield from [
         ("explain", 2, 10, "结合事实解释风险或判断依据"),
         ("harm", 2, 10, "说明具体后果或防范要点"),
@@ -133,7 +135,7 @@ def detect(i, case, h, trace=None):
     return Evaluation(hits=hits, summary=h[-1], good="", issue="", rewrite="")
 
 
-def score(i, history, flow, outcome, description, assessment):
+def score(i, history, flow, outcome, description, assessment, available=False):
     hits = {}
     allowed = criteria(i)
     for hit in assessment.hits:
@@ -148,7 +150,7 @@ def score(i, history, flow, outcome, description, assessment):
         hits.pop("proceed", None)
     rows = [dict(score=0, turns=[], tip="") for _ in CAPS]
     actions, good, missing = [], [], []
-    for code, dim, points, label in rules(i):
+    for code, dim, points, label in rules(i, available):
         hit = hits.get(code)
         system = code == "flow" and flow
         if not hit and code in ("repair", "blame"):

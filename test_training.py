@@ -7,6 +7,7 @@ import app
 
 class TrainingTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("auth.identity", return_value={"id": "fixture", "role": "employee", "name": "test"}))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         for change in (patch.dict(app.app.config, TRAINING_DB=temp.name+"/test.sqlite3"),
@@ -117,6 +118,7 @@ class TrainingTests(unittest.TestCase):
     def test_legacy(self):
         import training
         with app.app.app_context():
+            training.g.user = {"id": "fixture"}
             old = training.load(self.s["id"])
             old.pop("trace")
             self.s = training.save(old)
@@ -193,6 +195,7 @@ class TrainingTests(unittest.TestCase):
         import training
         self.family_session()
         with app.app.app_context():
+            training.g.user = {"id": "fixture"}
             old = training.load(self.s["id"])
             old["h"].extend([self.advice, self.answer])
             old["trace"].append(old["trace"][-1].copy())

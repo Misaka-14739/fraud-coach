@@ -12,6 +12,7 @@ from rubric import Evaluation, Hit, score, rules, CAPS
 
 class AppTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("auth.identity", return_value={"id": "fixture", "role": "employee", "name": "test"}))
         self.web = app.app.test_client()
         self.history = [app.cases[0][5], "请问资金来源？"]
 

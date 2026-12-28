@@ -68,7 +68,8 @@ def coach(session, case, client, model, db):
     history = session["h"]
     turns = [{"轮次": i//2+1, "客户": history[i], "员工": history[i+1]}
              for i in range(0, len(history)-1, 2)]
-    query = (case[0] + " " + case[10] + " " + " ".join(history[::2]))[:500]
+    focus = session["goals"][:180] if session.get("sceneId") else case[10]
+    query = (case[0] + " " + focus + " " + " ".join(history[::2]))[:500]
     try:
         total, vectors = knowledge.index_status(db)
         hybrid = total > 0 and total == vectors

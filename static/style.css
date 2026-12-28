@@ -430,3 +430,22 @@ select {
 #cards .card {display:flex; flex-direction:column}
 #cards .card .row {width:100%}
 #cards .card .row:last-child {margin-top:auto}
+
+header nav { height:auto; min-height:74px; padding:12px 0; flex-wrap:wrap; }
+#accountName { overflow-wrap:anywhere; }
+header nav button { padding:7px 12px; font-size:14px; }
+#invitation { color:#172d47; border:1px solid #dce6ef; border-radius:16px; padding:28px; width:min(430px,92vw); }
+#invitation::backdrop { background:#12294155; }
+#invitation input { width:100%; padding:12px; font:18px monospace; margin:8px 0 18px; border:1px solid #bacadb; border-radius:8px; }
+
+/* Shared admin navigation. The panel touches the trigger so hover remains active. */
+#adminNav{position:relative;z-index:30}
+#adminLink{display:flex;align-items:center;gap:9px;white-space:nowrap}
+#adminLink::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+#adminLink[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+#adminPanel{position:absolute;top:100%;left:0;min-width:158px;padding-top:7px}
+#adminPanel div{padding:6px;background:white;border:1px solid #dae6ec;border-radius:13px;box-shadow:0 8px 28px #10314b22}
+#adminPanel a{display:block;margin:0;padding:10px 15px;color:#172d47;font-weight:600;text-decoration:none;border-radius:8px;white-space:nowrap}
+#adminPanel a:is(:hover,:focus-visible,[aria-current]){background:#e6f6f1;color:#08675e}
+#adminPanel a[aria-current]::after{content:"✓";float:right}
+#adminPanel[hidden]{display:none}

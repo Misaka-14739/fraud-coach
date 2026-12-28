@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管理中心 · 守望</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+nav,main{max-width:950px} nav a{margin-left:auto;color:#08675e}
+section{background:white;border:1px solid #dae4ee;border-radius:18px;overflow:hidden}
+.tools,.member,.counts{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.tools,.member{padding:20px 24px;border-bottom:1px solid #e3ebf3}
+.member:last-child{border:0}
+.member b{overflow-wrap:anywhere;font-size:16px}
+.member button{font-size:14px;padding:8px 12px}
+.actions{margin-left:auto;display:flex;gap:10px}
+.warn{background:#fff3eb;color:#994319}
+.badge{font-size:13px;padding:3px 10px;border-radius:6px;color:#007668;background:#e2f6f0}
+.off{color:#596779;background:#eef1f5}
+.tools input,.tools select{min-width:0;font:inherit;padding:9px 12px;border:1px solid #cad9e6;border-radius:8px;background:white;color:inherit}
+.tools input{flex:1}
+.counts{color:#536c82;margin:14px 0 20px}
+.counts b{color:#142e48}
+[hidden]{display:none!important}
+#empty{text-align:center;padding:40px 12px;margin:0}
+#notice{color:#08675e}
+@media(max-width:570px){.tools,.member{padding:16px}.actions{width:100%}.tools button{width:100%}}
+</style>
+</head>
+<body>
+<header><nav><strong><span style="color:#00826e">◈ 守望</span>　银行反诈陪练</strong><a href="/">返回场景库</a></nav></header>
+<script src="/static/account.js"></script>
+<main>
+<h1>员工管理</h1>
+<p>邀请员工注册，管理账号状态和密码。员工的训练记录仅本人可见。</p>
+{% set active = employees|selectattr('enabled')|list|length %}
+<div class="counts">员工总数 <b>{{employees|length}}</b>　 已启用 <b>{{active}}</b>　 已停用 <b>{{employees|length - active}}</b></div>
+<p id="notice" role="status"></p>
+<section>
+<div class="tools">
+<input aria-label="搜索员工账号" id="query" type="search" placeholder="搜索员工账号">
+<select id="filter" aria-label="账号状态"><option value="">全部状态</option><option value="1">已启用</option><option value="0">已停用</option></select>
+<button class="primary" id="inviteBtn">＋ 邀请员工</button>
+</div>
+{% for u in employees %}
+<div class="member" data-name="{{u.name}}" data-state="{{u.enabled}}" data-id="{{u.id}}">
+<b>{{u.name}}</b>
+<span class="badge {{'' if u.enabled else 'off'}}">{{'已启用' if u.enabled else '已停用'}}</span>
+<div class="actions">
+{% if u.enabled %}
+<button data-action="reset">重置密码</button>
+<button class="warn" data-action="disable">停用账号</button>
+{% else %}
+<button data-action="enable">启用账号</button>
+{% endif %}
+</div></div>
+{% endfor %}
+<p id="empty" hidden>{{'没有匹配的账号，请调整搜索条件。' if employees else '还没有员工账号。点击「邀请员工」生成首个邀请码。'}}</p>
+</section>
+<dialog id="invitation" aria-labelledby="title">
+<h2 id="title"></h2><p id="instructions"></p>
+<input readonly aria-label="一次性代码" onclick="this.select()">
+<button id="copyCode" class="primary">复制</button>
+<button id="closeDialog">关闭</button>
+</dialog>
+</main>
+<script src="/static/admin.js"></script>
+</body></html>

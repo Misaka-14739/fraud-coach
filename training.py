@@ -1,4 +1,4 @@
-"""Single-user SQLite session store. Never hold a DB transaction during inference."""
+"""User-scoped SQLite session store. Never hold a DB transaction during inference."""
 import json
 import re
 import sqlite3
@@ -6,15 +6,20 @@ import threading
 import time
 import uuid
 
+import case_admin
 import knowledge
 from rag_review import coach
 from contextlib import closing
 
-from flask import abort, current_app, jsonify, request
+from flask import abort, g, current_app, jsonify, request
 from agents import LIMIT, NORMAL, OUTCOMES, PENDING_REQUEST, generate
 from rubric import patterns
 from behavior import initial
 from case_engine import generate_case, LEVELS, TEMPLATES
+
+
+def owner():
+    return g.user["id"]
 
 
 def connect():
@@ -22,8 +27,13 @@ def connect():
     db.row_factory = sqlite3.Row
     db.execute("""CREATE TABLE IF NOT EXISTS sessions (
         id TEXT PRIMARY KEY, version INTEGER NOT NULL,
-        updated INTEGER NOT NULL, payload TEXT NOT NULL
+        updated INTEGER NOT NULL, payload TEXT NOT NULL, owner_id TEXT
     )""")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if "owner_id" not in {r[1] for r in db.execute("PRAGMA table_info(sessions)")}:
+            db.execute("ALTER TABLE sessions ADD COLUMN owner_id TEXT")
+        db.execute("CREATE INDEX IF NOT EXISTS by_owner ON sessions(owner_id, updated)")
     return db
 
 
@@ -34,10 +44,14 @@ def save(session):
     values = (session["version"], session["updated"], json.dumps(session, ensure_ascii=False), sid)
     with closing(connect()) as db, db:
         if not old:
-            db.execute("INSERT INTO sessions(version,updated,payload,id) VALUES (?,?,?,?)", values)
+            if session.get("sceneId"):
+                db.execute("BEGIN IMMEDIATE")
+                if case_admin.publication(db, session["sceneId"])["live"] != session["sceneVersion"]:
+                    abort(409, "场景已更新或下架，请刷新。")
+            db.execute("INSERT INTO sessions(version,updated,payload,id,owner_id) VALUES (?,?,?,?,?)", (*values, owner()))
         else:
             changed = db.execute("""UPDATE sessions SET version=?,updated=?,payload=?
-                WHERE id=? AND version=?""", (*values, old))
+                WHERE id=? AND version=? AND owner_id=?""", (*values, old, owner()))
             if not changed.rowcount:
                 abort(409, "记录已经变化，请刷新页面。")
     return session
@@ -45,7 +59,7 @@ def save(session):
 
 def load(sid):
     with closing(connect()) as db:
-        row = db.execute("SELECT payload FROM sessions WHERE id=?", (sid,)).fetchone()
+        row = db.execute("SELECT payload FROM sessions WHERE id=? AND owner_id=?", (sid, owner())).fetchone()
         if not row:
             abort(404, "记录已删除，请刷新。")
         return json.loads(row["payload"])
@@ -53,10 +67,17 @@ def load(sid):
 
 def public(session):
     # Keep simulation inputs out of live API responses.
-    result = {k: v for k, v in session.items() if k not in ("trace", "snapshot")}
+    result = {k: v for k, v in session.items() if k not in ("trace", "snapshot", "role", "goals")}
     if "snapshot" in session:
         case = session["snapshot"]
         result["brief"] = case[:6]
+        if session.get("sceneId"):
+            result["hasFlow"] = bool(session["role"]["流水"])
+            if session["flow"]:
+                result["statement"] = session["role"]["流水"]
+            if session["status"] == "done":
+                result["takeaway"] = session["goals"]
+            return result
         if session["flow"]:
             result["statement"] = case[16]
         if session["status"] == "done":
@@ -78,12 +99,12 @@ def register(app, cases, settings):
     def listing():
         with closing(connect()) as db:
             rows = db.execute("""SELECT id,version,updated,
-                payload->>'$.i' AS i, payload->>'$.snapshot[0]' AS title,
+                payload->>'$.i' AS i, payload->>'$.sceneId' AS sceneId, payload->>'$.snapshot[0]' AS title,
                 payload->>'$.snapshot[2]' AS level, payload->>'$.snapshot[3]' AS customer, payload->>'$.persona' AS persona,
                 payload->>'$.ai' AS ai, payload->>'$.status' AS status,
                 payload->>'$.score' AS score, payload->>'$.r.outcome' AS result,
                 (json_array_length(payload,'$.h')-1)/2 AS rounds
-                FROM sessions ORDER BY updated DESC, rowid DESC""")
+                FROM sessions WHERE owner_id=? ORDER BY updated DESC, rowid DESC""", (owner(),))
             return jsonify([dict(row) for row in rows])
 
     @app.get("/sessions/<sid>")
@@ -96,20 +117,33 @@ def register(app, cases, settings):
         if not isinstance(data, dict):
             abort(400)
         i, persona = data.get("i"), data.get("persona")
-        if type(i) is not int or i not in range(len(cases)) or persona not in ("平和","急躁","谨慎"):
+        if persona not in ("平和","急躁","谨慎"):
             abort(400)
         client, _ = settings()
         if data.get("ai") is not (client is not None):
             abort(409, "服务模式已变更，请刷新。")
         extra = {}
-        case = cases[i]
-        if "template" in data or "level" in data:
+        if "sceneId" in data:
+            cid, version, level = data["sceneId"], data.get("sceneVersion"), data.get("level")
+            if (set(data) - {"sceneId", "sceneVersion", "level", "ai", "persona"}
+                    or not isinstance(cid, str) or not re.fullmatch("[a-f0-9]{32}",cid)
+                    or type(version) is not int or version < 1 or level not in (*LEVELS, "经典")):
+                abort(400)
+            if client is None:
+                abort(409, "此场景需要启用 AI 陪练。")
+            extra = case_admin.training_snapshot(cid, version, level)
+            case = extra["snapshot"]
+        elif type(i) is not int or i not in range(len(cases)):
+            abort(400)
+        elif "template" in data or "level" in data:
             key, level = data.get("template"), data.get("level")
             if (not isinstance(key, str) or key not in TEMPLATES or
                     TEMPLATES[key]["base"] != i or level not in LEVELS):
                 abort(400)
             case = generate_case(cases, key, level)
             extra = dict(snapshot=case, template=key, level=level)
+        else:
+            case = cases[i]
         return jsonify(public(save(dict(**extra, trace=initial(persona), id=uuid.uuid4().hex, version=0, status="active",
                                  i=i, persona=persona, ai=client is not None,
                                  h=[case[5]], flow=False, outcome=None))))
@@ -136,7 +170,7 @@ def register(app, cases, settings):
                 client, model = settings()
                 if not session["ai"] or client is None:
                     abort(409, "仅 AI 演练支持知识库复盘。")
-                case = session.get("snapshot", cases[session["i"]])
+                case = session.get("snapshot") or cases[session["i"]]
                 session["r"]["coach"] = coach(
                     session, case, client, model, app.config.get("KB_DB", knowledge.DB))
                 if prior:
@@ -144,7 +178,7 @@ def register(app, cases, settings):
                 return jsonify(public(save(session)))
             if data.get("action") == "delete":
                 with closing(connect()) as db, db:
-                    db.execute("DELETE FROM sessions WHERE id=?", (sid,))
+                    db.execute("DELETE FROM sessions WHERE id=? AND owner_id=?", (sid, owner()))
                 return jsonify(deleted=True)
             return jsonify(public(advance(session, data, cases, *settings())))
         finally:
@@ -193,6 +227,12 @@ def confirmed_plan(i, history, trace=None):
         return False
     risk = r"冒充|盗用|骗[局子]|诈骗|被骗|有风险|有危险|有问题|不对劲|不安全|可疑|泄露|损失|转移资金"
     pause = r"(?:先不|暂不|不再|不|先别|暂停|暂缓|停止)(?:会|再|去|这笔)?(?:转|汇|取|交|付|借|打款|操作|办)|挂断|关闭共享"
+    if i == 0:
+        # A transfer of fraud proceeds can be described without the word 诈骗.
+        if re.search(r"(?:不是|不会|并非|没有|不涉及|不可能)[^，。！？；]{0,18}涉诈资金|"
+                     r"(?:还是|继续|照常)(?:要|去)?取现", answer):
+            return False
+        risk += r"|转移涉诈资金"
     if not all(re.search(expr, answer) for expr in (risk, pause, CHANNEL, CHECK)):
         return False
     staff = "。".join(history[1::2])
@@ -200,10 +240,53 @@ def confirmed_plan(i, history, trace=None):
             and re.search(CHANNEL, staff) is not None and re.search(CHECK, staff) is not None)
 
 
+def settle_turn(s, reply, text):
+    """Shared post-turn policy for persisted training and transient previews."""
+    i, h = s["i"], s["h"]
+    state = reply["state"]
+    previous = s.pop("provisional", None)
+    trace = s.get("trace")
+    undecided = i is None and re.search("再决定|还要考虑|再做决定", h[-1])
+    if undecided and state in ("success", "partial"):
+        state = "continue"
+    explicit = (not undecided and state in ("continue", "success", "limit")
+                and confirmed_plan(i, h, trace))
+    if explicit:
+        state = "success"
+        reply["label"] = OUTCOMES[state][0]
+    # Preserve the outcome but allow one closing turn for a customer-led plan.
+    complete = explicit and suggested_check(h)
+    if (state in ("success", "partial") and not previous and len(h)//2 < LIMIT
+            and not complete and not patterns["plan"].search(text)):
+        s["provisional"] = state
+        s["label"] = reply["label"]
+        return
+    if state != "continue":
+        s.update(outcome=state, status="pending", label=reply["label"])
+    elif len(h)//2 == LIMIT:
+        s.update(outcome="limit", status="pending", label="达到轮次上限")
+
+
+def send_turn(s, case, text, client, model):
+    """Run one turn in memory. The caller owns persistence and access checks."""
+    h = s["h"]
+    if not isinstance(text, str) or not 0 < len(text.strip()) <= 600 or len(h)//2 >= LIMIT:
+        abort(400)
+    text = text.strip()
+    reply = generate(client, model, s["i"], case, h + [text], False,
+                     s["flow"], "manual", s["persona"], s.get("trace"))
+    if not reply["reply"].strip():
+        abort(502, "客户回复为空，请重试。")
+    h.extend([text, reply["reply"]])
+    s.update(status="active", outcome=None)
+    s.pop("label", None)
+    settle_turn(s, reply, text)
+
+
 def advance(s, data, cases, client, model):
     action, status = data.get("action"), s["status"]
     i, h = s["i"], s["h"]
-    case = s.get("snapshot", cases[i])
+    case = s.get("snapshot") or cases[i]
     if status in ("done", "abandoned"):
         abort(409, "本次训练已结束。")
     if action == "abandon":
@@ -215,36 +298,10 @@ def advance(s, data, cases, client, model):
         abort(409, "案例已变更，请新建训练。")
     if action == "pause" and status == "active":
         s["status"] = "paused"
-    elif action == "flow" and status in ("active","paused") and i == 0:
+    elif action == "flow" and status in ("active","paused") and (i == 0 or (i is None and s["role"]["流水"])):
         s["flow"] = True
     elif action == "send" and status in ("active","paused"):
-        text = data.get("text")
-        if not isinstance(text, str) or not 0 < len(text.strip()) <= 600 or len(h)//2 >= LIMIT:
-            abort(400)
-        reply = generate(client, model, i, case, h+[text.strip()], False,
-                         s["flow"], "manual", s["persona"], s.get("trace"))
-        h.extend([text.strip(), reply["reply"]])
-        s.update(status="active", outcome=None)
-        s.pop("label", None)
-        state = reply["state"]
-        previous = s.pop("provisional", None)
-        trace = s.get("trace")
-        explicit = (state in ("continue", "success", "limit")
-                    and confirmed_plan(i, h, trace))
-        if explicit:
-            state = "success"
-            reply["label"] = OUTCOMES[state][0]
-        # Preserve the outcome but allow one closing turn for a customer-led plan.
-        complete = explicit and suggested_check(h)
-        if (state in ("success", "partial") and not previous and len(h)//2 < LIMIT
-                and not complete and not patterns["plan"].search(text)):
-            s["provisional"] = state
-            s["label"] = reply["label"]
-            return save(s)
-        if state != "continue":
-            s.update(outcome=state, status="pending", label=reply["label"])
-        elif len(h)//2 == LIMIT:
-            s.update(outcome="limit", status="pending", label="达到轮次上限")
+        send_turn(s, s.get("role", case), data.get("text"), client, model)
     elif action == "grade" and len(h) >= 3:
         if status != "pending":
             state = s.pop("provisional", None)
@@ -253,6 +310,8 @@ def advance(s, data, cases, client, model):
             s.update(status="pending", outcome=state or "manual",
                      label=OUTCOMES[state or "manual"][0])
             save(s)  # A failed grading call can be retried without repeating a turn.
+        if i is None:
+            case = dict(s["role"], 训练目标=s["goals"])
         report = generate(client, model, i, case, h, True, s["flow"], s["outcome"], s["persona"], s.get("trace"))
         if "trace" in s:
             report["trace"] = s.pop("trace")
