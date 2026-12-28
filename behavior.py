@@ -82,15 +82,20 @@ def step(i, case, history, trace, persona):
     text = history[-1]
     previous = trace[-1]
     known = {p["fact"]: j for j, p in enumerate(trace) if p["fact"] is not None}
-    matches = []
-    for k, extra in enumerate(EXTRA[i]):
-        if re.search(extra, text) or (k < 4 and re.search(case[12+k], text)):
-            matches.append(k)
-    if i == 0 and 5 in matches and 2 in known:
-        matches.insert(0, 5)
-    if i == 0 and 4 in matches and 2 in known and re.search("看|出示|展示", text):
-        matches.insert(0, 4)
-    topic = next((k for k in matches if k not in known), None)
+    # Custom drafts have free-text clues, not the seven indexed topic tables.
+    # The model flags actual disclosures; use their turn as the trace key.
+    if i is None:
+        topic = len(trace) if re.search(r"[?？]|请问|想问|方便|谁|多少|哪里|什么|是否|怎么|多久|说说|了解", text) else None
+    else:
+        matches = []
+        for k, extra in enumerate(EXTRA[i]):
+            if re.search(extra, text) or (k < 4 and re.search(case[12+k], text)):
+                matches.append(k)
+        if i == 0 and 5 in matches and 2 in known:
+            matches.insert(0, 5)
+        if i == 0 and 4 in matches and 2 in known and re.search("看|出示|展示", text):
+            matches.insert(0, 4)
+        topic = next((k for k in matches if k not in known), None)
     def hit(key):
         return patterns[key].search(text)
     def clean(s):
@@ -137,7 +142,7 @@ def step(i, case, history, trace, persona):
         persona == "谨慎" and len(trace) <= 2 and not any(
             "说明核查原因" in e for e in [p["events"] for p in trace]+[events])):
         resistance = "why"
-    elif topic == 2 and i != 6 and (not known or trust < 43 or guard > 60):
+    elif topic == 2 and i not in (None, 6) and (not known or trust < 43 or guard > 60):
         resistance = "private"
     elif i == 0 and topic in (4,5) and (2 not in known or trust < (50 if topic == 4 else 43)):
         resistance = "private"
@@ -171,3 +176,15 @@ RESPONSES = {
     "why": "我想先知道，为什么需要问这些？",
     "private": "这事有点私密。您先跟我说说要核实什么吧。",
 }
+
+def record_reply(i, point, trace, answer, fact=None):
+    """Finalize tentative event changes after the actual customer response."""
+    unanswered = point.pop("unanswered", None)
+    if fact is not None:
+        point["fact"] = fact
+    elif unanswered is not None:
+        point["values"] = unanswered
+        if i is None:
+            point["events"] = [e for e in point["events"] if e != "核查新线索"] or ["继续沟通"]
+    feedback(i, point, answer)
+    trace.append(point)

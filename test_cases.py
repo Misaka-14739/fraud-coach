@@ -37,6 +37,7 @@ class CaseTests(unittest.TestCase):
                     self.assertGreater(len(pool), 1)
 
     def setUp(self):
+        self.enterContext(patch("auth.identity", return_value={"id": "fixture", "role": "employee", "name": "test"}))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         for change in [patch.object(app, "client", None),

@@ -72,6 +72,12 @@ async function dashboard() {
    .join("")}</select></div></div>
  <p>训练自动保存在本机数据库。统计仅包含所选场景已完成的新版本训练。</p>
  <article id="stats"></article><article id="entries"></article>`;
+    const seen = new Set();
+    for (const x of listing) {
+      if (!x.sceneId || seen.has(x.sceneId)) continue;
+      seen.add(x.sceneId);
+      $("filterCase").add(new Option(x.title, x.sceneId));
+    }
     $("filterCase").value = prevCase;
     $("filterStatus").value = prev;
     if (live.length)
@@ -88,7 +94,7 @@ async function dashboard() {
 function filterHistory() {
   const scene = $("filterCase").value,
     status = $("filterStatus").value;
-  const filtered = listing.filter((x) => scene === "" || x.i === Number(scene));
+  const filtered = listing.filter((x) => scene === "" || (x.sceneId || String(x.i)) === scene);
   const done = filtered.filter((x) => x.status === "done"),
     scores = done.map((x) => x.score);
   const recent = done.slice(0, 10).reverse();
@@ -107,7 +113,7 @@ function filterHistory() {
         `<div><small>${label}</small><br><strong>${n}</strong></div>`,
     )
     .join("")}</div>
- ${recent.length ? `<hr><small>最近 ${recent.length} 次成绩　从早到晚 · 点击查看报告</small><div class="trend">${recent.map((x) => `<button title="${esc(x.title || cases[x.i][0])}" onclick="openSession('${x.id}')">${x.score}<span style="height:${2 + x.score * 0.7}px"></span></button>`).join("")}</div>` : ""}`;
+ ${recent.length ? `<hr><small>最近 ${recent.length} 次成绩　从早到晚 · 点击查看报告</small><div class="trend">${recent.map((x) => `<button title="${esc(x.title || cases[x.i]?.[0] || "旧案例").replaceAll('"','&quot;')}" onclick="openSession('${x.id}')">${x.score}<span style="height:${2 + x.score * 0.7}px"></span></button>`).join("")}</div>` : ""}`;
   $("entries").innerHTML =
     filtered
       .filter(

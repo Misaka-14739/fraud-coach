@@ -11,6 +11,7 @@ import knowledge as kb
 
 class KnowledgeTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("auth.identity", return_value={"id": "fixture", "role": "employee", "name": "test"}))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)

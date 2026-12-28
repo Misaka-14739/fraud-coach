@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ '重置密码' if reset else '员工注册' if signup else '登录' }} · 守望</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+body{min-height:100vh;background:linear-gradient(135deg,#e8f5f1,#f4f6fa 60%)}
+main{max-width:450px;padding:clamp(28px,8vh,90px) 0}
+section{background:white;padding:clamp(22px,5vw,38px);border:1px solid #dae6eb;border-radius:20px;box-shadow:0 16px 48px #1433510a}
+label,input,button{display:block;width:100%}
+label{margin:16px 0;font-weight:600}
+input{font:inherit;font-weight:400;padding:11px 14px;border:1px solid #bdcfd9;border-radius:9px;margin-top:5px}
+input:focus{outline:2px solid #008574}
+a,span,.success{color:#007768}a{font-weight:600}
+footer{text-align:center;margin-top:20px}
+[role=alert]{color:#ad3424}h1{font-size:26px;margin:0 0 4px}
+</style></head>
+<body>
+<header><nav><strong><span>◈ 守望</span>　银行反诈陪练</strong></nav></header>
+<main><section>
+<h1>{{ '重置员工密码' if reset else '注册员工账号' if signup else '登录守望' }}</h1>
+<p>{{ '输入员工账号、两次新密码和管理员提供的重置码。' if reset else '请使用管理员提供的一次性邀请码。' if signup else '员工和管理员使用同一登录入口。' }}</p>
+{% if error %}<p role="alert">{{ error }}</p>
+{% elif request.args.get('changed') %}<p class="success">密码已更新，请重新登录。</p>
+{% elif request.args.get('registered') %}<p class="success">注册成功，请使用新账号登录。</p>{% endif %}
+<form method="post" action="{{ '/reset' if reset else '/register' if signup else '/login' }}">
+<label>账号<input name="name" value="{{ name }}" autocomplete="username" maxlength="32" placeholder="{{ '3–32 位，可用汉字、字母、数字、_ 或 -' if signup else '请输入账号' }}" required></label>
+<label>密码<input name="password" type="password" autocomplete="{{ 'new-password' if signup or reset else 'current-password' }}" placeholder="{{ '至少 10 个字符' if signup or reset else '请输入密码' }}" maxlength="128" required></label>
+{% if signup or reset %}
+<label>确认密码<input name="confirm" type="password" autocomplete="new-password" placeholder="再次输入密码" required></label>
+<label>{{ "重置码" if reset else "邀请码" }}<input name="invite" autocomplete="off" placeholder="粘贴管理员提供的代码" required></label>
+{% endif %}
+<button class="primary">{{ '保存新密码' if reset else '创建员工账号' if signup else '登录' }}</button>
+</form>
+<footer>{% if signup or reset %}已有账号？ <a href="/login">返回登录</a>{% else %}收到邀请码？ <a href="/register">注册员工账号</a>　<a href="/reset">忘记密码</a>{% endif %}</footer>
+</section></main></body></html>

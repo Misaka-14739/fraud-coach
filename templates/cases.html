@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>案件管理 · 守望</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+nav a{color:#08675e}nav>a:first-of-type{margin-left:auto}
+.layout{display:grid;grid-template-columns:30% minmax(0,1fr);gap:20px;align-items:start}
+aside,form{background:white;border:1px solid #dce5ef;border-radius:18px;padding:22px}
+.row{flex-wrap:wrap}aside button{display:block;width:100%;text-align:left;background:white;color:inherit;margin-top:8px;overflow-wrap:anywhere;font-weight:600}
+aside button[aria-current=true],aside button:hover{background:#e8f7f3;color:#006755}
+aside small{display:block;font-weight:400}
+input,select,textarea{width:100%;border:1px solid #c8d5e4;border-radius:9px;padding:10px 12px;font:inherit;color:inherit;background:white;min-width:0}
+textarea{height:auto;resize:vertical;display:block}
+label{display:block;margin:14px 0 0;font-weight:600}
+label input,label textarea{margin-top:5px;font-weight:400}
+select{margin:10px 0}fieldset{padding:0;border:0;min-width:0;margin:0}
+details{padding:14px 16px;border:1px solid #dae4ee;border-radius:12px;margin-top:12px}
+summary{cursor:pointer;color:#006d62;font-weight:bold;overflow-wrap:anywhere}
+.remove{margin-top:12px;background:#fff3eb;color:#8d421b}
+.controls{margin-top:20px}#message{margin:0;color:#066b60;overflow-wrap:anywhere}
+#message.error{color:#ae3220}#message:not(:empty){padding:10px 0}
+#items{max-height:58vh;overflow:auto}#items p{margin-top:14px}
+@media(max-width:760px){.layout{grid-template-columns:100%}#items{max-height:160px}aside,form{padding:16px}}
+
+#aiBox{background:#edf8f6;margin-top:18px;border-radius:14px;padding:16px}
+#aiBox p,#preview p{font-size:14px;margin:8px 0 0}
+#aiStatus{color:#075e57;font-size:14px}
+dialog{width:min(700px,94vw);border:none;border-radius:18px;color:#183452;padding:22px}
+dialog::backdrop{background:#10294488}
+#suggestions{max-height:50dvh;overflow:auto;overscroll-behavior:contain;padding-right:10px}
+#suggestions dt{font-weight:bold;color:#066959}
+#suggestions dd{margin:4px 0 14px;white-space:pre-wrap;overflow-wrap:anywhere}
+#preview h2{margin:0}
+
+#editor textarea{overflow:hidden;resize:none;line-height:1.65;min-height:76px}
+#editor h3{font-size:18px;color:#11655d;margin:0}
+#fields>h3{border-top:1px solid #dae5ee;margin-top:22px;padding-top:20px}
+.gap{padding:14px;background:#fff6e6;border-radius:12px;color:#88470b}
+.gap textarea{border-color:#eac68c;color:#53391a;margin-bottom:0}
+#extras{margin-top:20px;background:#edf4fe;border-radius:14px;padding:18px}
+#extras h3,#reviewState,#fictionNote{color:#214d84}
+#extras p,dialog p,#reviewState{font-size:14px;line-height:1.6;margin:8px 0 12px}
+#extras button{color:#16487c;border:1px solid #b8cde8;background:white}
+#extras button:disabled{opacity:.55}
+#choices{overflow:auto;max-height:49dvh}
+#choices label{padding:14px;background:#f0f6fd;border-radius:12px;cursor:pointer;overflow-wrap:anywhere}
+#choices input{width:auto;margin:0 10px 0 0;accent-color:#007668}
+#choices span{display:block;font-weight:400;margin-top:6px}
+#editor,.layout>*{min-width:0}
+@media(min-width:761px){aside{position:sticky;top:18px}}
+#tryBar[hidden],#tryFlow[hidden]{display:none}
+#tryBox{width:min(950px,96vw);max-height:94dvh;background:#f5f8fc;overflow-wrap:anywhere}
+.tryGrid{display:grid;grid-template-columns:1fr 1.8fr;gap:16px;margin-top:16px}
+.tryGrid section{min-width:0;padding:18px;background:white;border:1px solid #dce6ef;border-radius:16px}
+.tryGrid p,#tryLog{white-space:pre-wrap}
+#tryTitle{margin-top:12px}
+#tryLog{overflow:auto;height:clamp(150px,34dvh,420px);margin:12px 0}
+#tryLog div{padding:12px 16px;border-radius:14px;width:fit-content;max-width:88%;margin-bottom:12px}
+.clientLine{background:#edf3f8}
+.agentLine{margin-left:auto;background:#086d65;color:white}
+#tryChat{padding:0;border:0}
+#tryStatus{color:#97440b}
+@media(max-width:700px){.tryGrid{grid-template-columns:100%}#tryBox{padding:12px}}
+#tryDynamics{margin:6px 0 16px;padding:12px;background:#f7fafc}
+#tryMetrics div{display:grid;grid-template-columns:4.5em 1fr 26px;align-items:center;gap:6px;font-size:13px;margin:6px 0}
+#tryMetrics progress{width:100%;height:10px;accent-color:#08796c}
+#tryMetrics div:nth-child(2) progress,#tryMetrics div:nth-child(3) progress{accent-color:#bd7222}
+#tryPersona{margin:4px 0 10px}
+#tryEvents{color:#126a60}
+#tryStatus.finished{color:#096658;background:#e4f7ef;border-radius:8px;padding:10px}
+</style></head>
+<body>
+<header><nav><strong><span style="color:#00826e">◈ 守望</span>　银行反诈陪练</strong><a href="/">返回场景库</a></nav></header>
+<script src="/static/account.js"></script>
+<main>
+<div class="row"><h1>案件管理</h1><div class="row"><button id="new" class="primary">＋ 新增案件</button></div></div>
+<p>每个案件对应一个训练场景。草稿仅管理员可见。发布后，员工可在首页「选择训练场景」中开始 AI 陪练。</p>
+<div class="layout">
+<aside><input id="search" type="search" placeholder="搜索案件标题" aria-label="搜索案件标题">
+<select id="filter" aria-label="筛选状态"><option value="">全部状态</option><option value="published">已发布</option><option value="withdrawn">已下架</option><option value="draft">未发布</option><option value="archived">已归档</option></select>
+<div id="items"></div></aside>
+<form id="editor">
+<div class="row"><h2 id="heading">新增案件</h2><small id="version"></small></div>
+<fieldset id="fields">
+<h3>01　案件原文</h3>
+<label>案件标题<input name="title" required maxlength="100" placeholder="可留空让 AI 生成，保存前必填"></label>
+<label>案例概述<textarea name="text" rows="6" maxlength="20000" placeholder="粘贴其他部门提供的纯文字案例，可先保存，稍后补充场景细节。"></textarea></label>
+<label>案例分析（选填）<textarea name="analysis" rows="4" maxlength="8000" placeholder="填写业务部门的分析、核查建议和复盘要点，用于设计核查问题和评分要点。"></textarea></label>
+<section id="aiBox">
+<button type="button" class="primary" id="generate">✦ AI 生成训练场景</button>
+<p>将概述和分析发送至配置的 OpenAI 模型，先预览再填入。</p>
+<strong id="aiStatus" role="status"></strong></section>
+<h3>02　训练场景</h3>
+<p id="legacy" hidden>旧版草稿包含多个场景。请选择一个作为主场景，将其他场景中需要的线索补入主场景，再保存。保存后仅显示主场景，原版本保留在数据库中。</p>
+<div id="scenes"></div>
+<section id="extras">
+<div class="row"><h3>03　虚构演练设定</h3><strong id="reviewState"></strong></div>
+<p>仅供角色扮演。补充原文未说明的内容，保留上方的待核实信息。</p>
+<button id="simulate" type="button">✦ AI 补全演练设定</button>
+<p>将概述、场景和现有设定发送给 OpenAI。可逐条选择，也可手动填写。</p>
+<div id="fictionNote" role="status"></div>
+<label>虚构内容（选填）<textarea id="fiction" rows="3" maxlength="4000" placeholder="例如，问到用款时间时，客户表示下午需要用钱。"></textarea></label>
+<button id="review" type="button" hidden>确认审核设定</button>
+<small id="reviewHint"></small>
+</section>
+</fieldset>
+<div class="row controls" id="tryBar" hidden><button type="button" id="tryOpen">试练场景 →</button><small id="tryHint"></small></div>
+<section id="publication" hidden style="margin:16px 0;padding:16px;background:#edf7f5;border-radius:14px">
+<strong id="pubState"></strong>
+<div class="row" style="margin-top:12px">
+<button type="button" id="withdraw">下架</button>
+<button type="button" class="primary" id="publish">发布</button>
+</div>
+<small id="pubHint"></small>
+</section>
+<div id="message" role="status"></div>
+<div class="row controls"><button type="button" id="archive" hidden>归档案件</button><button class="primary" id="save">保存草稿</button></div>
+</form>
+</div></main>
+<dialog id="preview" aria-labelledby="previewTitle">
+<h2 id="previewTitle">核对训练场景</h2>
+<p>请对照原文核实以下内容。采用后将替换表单中的标题和场景，保留概述与分析。草稿仍需手动保存。</p>
+<dl id="suggestions" tabindex="0"></dl>
+<div class="row"><button id="discard">取消</button><button id="apply" class="primary">采用并编辑</button></div>
+</dialog>
+<dialog id="picker" aria-labelledby="pickTitle">
+<h2 id="pickTitle">选择虚构设定</h2>
+<p>以下均为模拟建议。勾选后追加到设定中，不修改原文或流水。</p>
+<div id="choices"></div><p id="pickError" role="alert"></p>
+<div class="row"><button id="skip">取消</button><button id="take" class="primary">追加所选</button></div>
+</dialog>
+<dialog id="tryBox" aria-labelledby="tryTitle">
+<div class="row"><b>管理员试练</b><button id="tryClose">返回编辑</button></div>
+<small>仅预览当前版本。重新开始可更换性格，对话不计成绩。</small>
+<div class="tryGrid">
+<section><small id="tryVersion"></small><h2 id="tryTitle"></h2>
+<p id="tryBrief"></p>
+<label for="tryPersona">客户性格</label><select id="tryPersona"></select>
+<details id="tryDynamics"><summary>模拟客户状态</summary>
+<div id="tryMetrics"></div><small id="tryEvents"></small></details><button id="tryFlow">查询账户流水</button><p id="tryStatement"></p></section>
+<section><div class="row"><b>模拟客户</b><small id="tryCount"></small></div>
+<div id="tryLog" role="log"></div>
+<form id="tryChat"><textarea id="tryEntry" rows="2" required maxlength="600" aria-label="对客户说" placeholder="输入你想对客户说的话…"></textarea>
+<p id="tryStatus" role="status"></p>
+<div class="row"><button id="tryReset" type="button">重新开始</button><button class="primary" id="trySend">发送 ↑</button></div>
+</form></section></div></dialog>
+<script src="/static/case_trial.js?v=f2"></script>
+<script src="/static/case_admin.js?v=g1"></script>
+</body></html>

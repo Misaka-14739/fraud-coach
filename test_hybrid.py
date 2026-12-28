@@ -10,6 +10,7 @@ import knowledge as kb
 
 class HybridTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("auth.identity", return_value={"id": "fixture", "role": "employee", "name": "test"}))
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)

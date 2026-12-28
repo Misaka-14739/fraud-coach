@@ -1,4 +1,4 @@
-"""Local single-user development server."""
+"""Local multi-user development server."""
 import json
 import os
 from pathlib import Path
@@ -8,6 +8,8 @@ from dotenv import load_dotenv
 from flask import Flask, abort, jsonify, request
 
 import knowledge
+import auth
+import case_admin
 from training import register
 from werkzeug.exceptions import HTTPException
 import sqlite3
@@ -63,8 +65,20 @@ def inference_error(error):
 def local_only():
     if request.host.split(":")[0] not in ("127.0.0.1", "localhost"):
         abort(403)
-    if request.method == "POST" and request.origin != request.host_url.rstrip("/"):
+    if request.method in ("POST", "PATCH", "PUT", "DELETE") and request.origin != request.host_url.rstrip("/"):
         abort(403)
+
+
+auth.install(app)
+app.extensions["case_ai"] = lambda: (client, model)
+app.register_blueprint(case_admin.bp)
+
+
+@app.get("/api/published-scenes")
+def published_scenes():
+    response = case_admin.published_catalog()
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.get("/")

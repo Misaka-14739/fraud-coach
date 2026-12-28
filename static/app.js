@@ -1,4 +1,4 @@
-let templates = [], level = "中级";
+let published = [], templates = [], level = "中级";
 let cases = [],
   persona = "平和";
 const $ = (id) => document.getElementById(id),
@@ -19,7 +19,7 @@ function home() {
   session = null;
   scrollTo(0, 0);
   $("app").innerHTML =
-    '<div class="hero"><small>网点实训　 /　 综合演练</small><h1>先听客户说，再判断风险</h1><p>从一笔柜面业务开始，逐步了解真实需求，和客户一起找到安全的处理办法。</p><button onclick="challenge()">随机挑战　→</button></div><div id="progress"></div><div class="row options"><h2>选择训练场景</h2><label>训练模式 <select id="level" onchange="changeLevel()"><option>初级</option><option>中级</option><option>高级</option><option>经典</option></select></label><label>客户性格 <select id="persona"><option>平和</option><option>急躁</option><option>谨慎</option><option>随机</option></select></label></div><p id="guide"></p><div class="grid" id="cards">' +
+    '<div class="hero"><small>网点实训　 /　 综合演练</small><h1>先听客户说，再判断风险</h1><p>从一笔柜面业务开始，逐步了解真实需求，和客户一起找到安全的处理办法。</p><button onclick="challenge()">随机挑战　→</button></div><div id="progress"></div><div class="row options"><h2>选择训练场景</h2><label>训练模式 <select id="level" onchange="changeLevel()"><option>初级</option><option>中级</option><option>高级</option><option>经典</option></select></label><label>客户性格 <select id="persona"><option>平和</option><option>急躁</option><option>谨慎</option><option>随机</option></select></label></div><p id="guide"></p><div id="catalogNotice" role="status"></div><div class="grid" id="cards">' +
     '</div><p style="margin-top:20px">所有案例均为虚构练习。仅输入模拟信息，请勿填写真实客户资料。' +
     (ai
       ? "对话将发送至配置的模型服务。"
@@ -29,8 +29,9 @@ function home() {
   $("level").value = level;
   $("persona").value = preferred;
   changeLevel();
+  loadPublished();
   dashboard();
-  recordsPanel();
+
 }
 let preferred = "平和";
 function changeLevel() {
@@ -39,7 +40,7 @@ function changeLevel() {
   const list = fixed ? cases.map((a, base) => ({base, title: a[0]})) : templates;
   $("guide").textContent = {
     初级: "动态案例 · 简报附核查提示，适合熟悉业务。",
-    中级: "动态案例 · 每次生成新的客户与交易细节，提供完整简报。",
+    中级: "提供完整简报。动态场景每次生成新细节，固定场景保留原有情节。",
     高级: "动态案例 · 只提供基本业务信息，请独立核查。",
     经典: "固定案例 · 保留原版客户、金额和情节。"
   }[level];
@@ -50,13 +51,32 @@ function changeLevel() {
       <h3>${esc(title)}</h3><p>${fixed ? esc(a[4]) : esc(descriptions[base])}</p>
       <div class="row"><small>${fixed ? esc(a[3]) : "动态生成"}</small><b>开始陪练 →</b></div></button>`;
   }).join("");
+  for (const [n, scene] of published.entries()) {
+    const card = document.createElement("button");
+    card.className = "card";
+    card.style.overflowWrap = "anywhere";
+    const description = level === "高级" ? "请独立核实客户的业务需求。" : scene.brief;
+    card.innerHTML = `<div class="row"><span class="tag">${esc(scene.business)}</span>
+      <small>${String(list.length+n+1).padStart(2,"0")}　/　${level}</small></div>
+      <h3>${esc(scene.title)}</h3><p>${esc(description.slice(0,60))}${description.length>60?"…":""}</p>
+      <div class="row"><small>固定场景 · v${scene.version}</small><b>${ai?"开始陪练 →":"需启用 AI"}</b></div>`;
+    card.disabled = !ai;
+    card.onclick = () => startPublished(scene.id, scene.version);
+    $("cards").append(card);
+  }
+}
+function startPublished(sceneId, sceneVersion, replay=false) {
+  if (!replay) persona = preferred = $("persona").value;
+  if (persona==="随机") persona=["急躁","平和","谨慎"][Math.floor(Math.random()*3)];
+  openSession(null,{sceneId,sceneVersion,ai,persona,level:replay?session.level:level});
 }
 const descriptions = ["接待办理现金支取的新客户，可查询账户流水。","了解客户的开户需求和账户使用安排。","接待希望尽快完成转账的客户。","核查追加资金的用途和收款信息。","处理手机银行退款咨询。","了解家庭缴费需求，协助确认付款安排。","根据项目资料核对尾款和收款信息。"];
 function challenge() {
-  const n = Math.floor(Math.random() * (level === "经典" ? cases : templates).length);
-  start(level === "经典" ? n : templates[n].base, false, n);
+  const cards = $("cards").querySelectorAll("button:enabled");
+  cards[Math.floor(Math.random()*cards.length)]?.click();
 }
 function start(j, replay = false, n = 0) {
+  if (replay && session?.sceneId) return startPublished(session.sceneId, session.sceneVersion, true);
   if (!replay) persona = preferred = $("persona")?.value || "平和";
   if (persona === "随机")
     persona = ["急躁", "平和", "谨慎"][Math.floor(Math.random() * 3)];
@@ -78,7 +98,7 @@ function renderSession(record) {
   }
   scrollTo(0, 0);
   $("app").innerHTML =
-    `<div class="row"><button onclick="pauseSession()">‹ 暂停并返回</button><small>已自动保存　/　${esc(c[1])}</small></div><div class="split"><article><span class="tag">柜面简报${record.level ? " · "+esc(record.level) : ""}</span><h2 style="margin-top:12px">${esc(c[0])}</h2><p>${esc(c[4])}</p><hr><b>你的任务</b><p>以银行员工身份接待客户。用自己的话了解情况，商量下一步，再确认客户的决定。</p>${!i ? '<button onclick="flow()">查询账户流水</button><p id="flow"></p>' : ""}<details ${record.level === "高级" ? "hidden" : ""}><summary>需要一点提示？</summary>先解释询问原因，一次问一件事。遇到抵触，先回应客户的顾虑。</details></article><article><div class="row"><strong>${esc(c[3])} · ${persona}</strong><small id="round"></small></div><div id="log"></div><textarea id="input" maxlength="600" placeholder="输入你想对客户说的话…" rows="2"></textarea><div id="notice" role="status"></div><div class="row"><button id="end" onclick="run(true)">结束并复盘</button><button class="primary" id="send" onclick="run(false)">发送 ↑</button></div></article></div>`;
+    `<div class="row"><button onclick="pauseSession()">‹ 暂停并返回</button><small>已自动保存　/　${esc(c[1])}</small></div><div class="split"><article><span class="tag">柜面简报${record.level ? " · "+esc(record.level) : ""}</span><h2 style="margin-top:12px">${esc(c[0])}</h2><p>${esc(c[4])}</p><hr><b>你的任务</b><p>以银行员工身份接待客户。用自己的话了解情况，商量下一步，再确认客户的决定。</p>${(record.sceneId ? record.hasFlow : i === 0) ? '<button onclick="flow()">查询账户流水</button><p id="flow"></p>' : ""}<details ${record.level === "高级" ? "hidden" : ""}><summary>需要一点提示？</summary>先解释询问原因，一次问一件事。遇到抵触，先回应客户的顾虑。</details></article><article><div class="row"><strong>${esc(c[3])} · ${persona}</strong><small id="round"></small></div><div id="log"></div><textarea id="input" maxlength="600" placeholder="输入你想对客户说的话…" rows="2"></textarea><div id="notice" role="status"></div><div class="row"><button id="end" onclick="run(true)">结束并复盘</button><button class="primary" id="send" onclick="run(false)">发送 ↑</button></div></article></div>`;
   $("input").onkeydown = (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -122,47 +142,6 @@ const names = [
     "确认行动",
   ],
   max = [15, 30, 20, 10, 15, 10];
-const key = "fraud-coach-v1";
-function records() {
-  try {
-    return JSON.parse(localStorage.getItem(key)) || [];
-  } catch {
-    return [];
-  }
-}
-function recordsPanel() {
-  const list = records();
-  if (!list.length) return;
-  $("app").insertAdjacentHTML(
-    "beforeend",
-    '<hr><div class="row"><h2>旧版记录 · 当前浏览器</h2>' +
-      (list.length
-        ? '<button onclick="clearRecords()">清空旧版记录</button>'
-        : "") +
-      "</div><p>最近 20 次完整对话及评分仅保存在当前浏览器。共用电脑请及时清空。</p>" +
-      list
-        .map(
-          (a, j) =>
-            `<button style="width:100%;margin:5px 0" class="row" onclick="openRecord(${j})"><span>${esc(cases[a.i][0])} · ${a.ai ? "AI" : "离线"}</span><small>${esc(a.time)}</small>${Number(a.r.rows.reduce((sum, x) => sum + x.score, 0))} 分</button>`,
-        )
-        .join(""),
-  );
-}
-function clearRecords() {
-  if (confirm("删除本浏览器的旧版记录？")) {
-    localStorage.removeItem(key);
-    home();
-  }
-}
-function openRecord(j) {
-  session = null;
-  const item = records()[j];
-  i = item.i;
-  c = cases[i];
-  h = item.h;
-  persona = item.persona || "平和";
-  review(item.r, item.ai);
-}
 async function init() {
   templates = await (await fetch("/case-templates")).json();
   cases = await (await fetch("/static/cases.json")).json();
@@ -200,6 +179,7 @@ async function openSession(id, create) {
       throw Error("请切回原来的运行模式并重启服务后再继续。");
     renderSession(item);
   } catch (err) {
+    if (create?.sceneId) loadPublished();
     alert(err.message);
   } finally {
     busy = false;
@@ -315,3 +295,34 @@ function showConfirmation() {
   $("notice").innerText =
     "客户已同意暂缓。可补充核实建议，或直接结束并复盘。";
 }
+
+async function loadPublished() {
+  const section = $("catalogNotice");
+  if (!section) return;
+  const request = new AbortController();
+  section.request?.abort();
+  section.request = request;
+  try {
+    const res = await fetch("/api/published-scenes", {cache:"no-store", signal:request.signal});
+    if (res.status === 401) return location.assign("/login");
+    if (!res.ok) throw Error();
+    const scenes = await res.json();
+    if (request.signal.aborted || !section.isConnected) return;
+    if (JSON.stringify(published) !== JSON.stringify(scenes)) {
+      published = scenes;
+      changeLevel();
+    }
+    section.textContent = "";
+  } catch {
+    if (request.signal.aborted || !section.isConnected) return;
+    published = [];
+    changeLevel();
+    section.textContent = "部分场景加载失败。 ";
+    const retry = document.createElement("button");
+    retry.textContent = "重新加载";
+    retry.onclick = loadPublished;
+    section.append(retry);
+  }
+}
+window.addEventListener("pageshow", e => { if (e.persisted) loadPublished(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadPublished(); });

@@ -11,6 +11,7 @@ from rag_review import Advice, Citation, candidates
 
 class ReviewTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("auth.identity", return_value={"id": "fixture", "role": "employee", "name": "test"}))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (root/"library").mkdir()
         (root/"library/test.md").write_text("# 新户大额取现\n询问现金去向和收款人关系。",encoding="utf8")
@@ -22,6 +23,7 @@ class ReviewTests(unittest.TestCase):
         self.enterContext(patch.dict(app.app.config, KB_DB=db, TRAINING_DB=root/"train.db"))
         self.enterContext(patch.object(app,"client",self.sdk))
         self.enterContext(app.app.app_context())
+        training.g.user = {"id": "fixture"}
         training.save(dict(id="test",version=0,status="done",ai=True,i=0,
                            h=["取现","用途是什么","交给司机"],score=60,r={"summary":"原评分"}))
         self.parse=self.sdk.chat.completions.parse
