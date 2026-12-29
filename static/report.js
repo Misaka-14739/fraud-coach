@@ -49,7 +49,8 @@ function review(r, mode = ai) {
   $("app").innerHTML = `<section class="report">
  <div class="row controls"><button onclick="home()">‹ 场景库</button><div class="row"><button onclick="printSummary()">打印摘要</button><button onclick="printReport()">完整报告 / PDF</button></div></div>
  <div class="hero"><small>${esc(c[0])}　 /　${mode ? "AI 复盘" : "离线规则估分"}　·　${(h.length - 1) / 2} 轮</small>
- <div class="score"><strong>${total}</strong> / 100 分　<span class="tag">${grade}</span>　${esc(r.outcome || "历史复盘")}</div>
+ <div class="score"><strong>${total}</strong> / 100 分　<span class="tag">${session?.taskId ? (total>=session.taskThreshold?"本次达标":"本次未达标") : grade}</span>　${esc(r.outcome || "历史复盘")}</div>
+ ${session?.taskId ? `<p>任务 · ${esc(session.taskTitle)}　及格线 ${session.taskThreshold} 分　按最高分统计</p>` : ""}
  ${esc(r.summary)}${r.reason ? `<div><small>结束原因　${esc(r.reason)}</small></div>` : ""}</div>
  <article><div class="row"><h3>六维能力</h3><small>雷达图按各项得分率展示</small></div>
  <div class="metrics">${radar(r.rows, labels)}<div>${r.rows.map((x, n) => `<div class="row"><span>${n === 3 && r.normal ? "业务处理" : names[n]}</span><b>${x.score} / ${max[n]}</b></div><div class="track"><div style="width:${(100 * x.score) / max[n]}%"></div></div>`).join("")}</div></div></article>
@@ -61,7 +62,7 @@ function review(r, mode = ai) {
  ${r.actions ? `<details><summary>评分明细与遗漏项</summary><small>每项只计一次，各维度独立封顶、最低为零。系统操作单列。</small>${r.actions.map((a) => `<div class="row rule"><span>${esc(a.label)} · ${a.turn ? "第 " + Number(a.turn) + " 轮" : a.system ? "查询记录" : "未识别"}</span><b>${a.turn || a.system ? (a.points > 0 ? "+" : "") + Number(a.points) : "0 / " + Number(a.points)}</b></div>`).join("")}</details>` : ""}
 
  ${session?.brief ? `<hr><b>本次案例 · ${esc(session.level)}</b><p>${esc(c[3])}　${esc(c[4])}</p>${session.statement ? `<p>${esc(session.statement)}</p>` : ""}` : ""}<hr><b>案例要点</b><p>${esc(c[10])}</p><small>评分仅用于练习，实际业务按本行制度执行。</small></article>
- <div class="row controls"><button onclick="home()">返回场景库</button><button class="primary" onclick="start(i,true)">再练一次</button></div></section>`;
+ <div class="row controls"><button onclick="home()">返回场景库</button>${session?.taskId ? '<button class="primary task-return" onclick="location.assign(&quot;/tasks&quot;)">返回我的任务 →</button>' : '<button class="primary" onclick="start(i,true)">再练一次</button>'}</div></section>`;
   scrollTo(0, 0);
 }
 

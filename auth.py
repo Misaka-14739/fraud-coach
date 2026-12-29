@@ -95,7 +95,7 @@ def install(app):
         g.user = identity()
         if not g.user:
             if request.method == "GET" and request.path in (
-                    "/", "/admin", "/admin/cases", "/knowledge", "/static/index.html", "/static/knowledge.html"):
+                    "/", "/tasks", "/admin", "/admin/cases", "/knowledge", "/static/index.html", "/static/knowledge.html"):
                 return redirect("/login")
             abort(401, "请重新登录。")
 

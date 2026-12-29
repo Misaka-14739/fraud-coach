@@ -76,6 +76,7 @@ function challenge() {
   cards[Math.floor(Math.random()*cards.length)]?.click();
 }
 function start(j, replay = false, n = 0) {
+  if (replay && session?.taskId) return location.assign("/tasks");
   if (replay && session?.sceneId) return startPublished(session.sceneId, session.sceneVersion, true);
   if (!replay) persona = preferred = $("persona")?.value || "平和";
   if (persona === "随机")
@@ -110,7 +111,7 @@ function renderSession(record) {
   }
   scrollTo(0, 0);
   $("app").innerHTML =
-    `<div class="row"><button onclick="pauseSession()">‹ 暂停并返回</button><small>已自动保存　/　${esc(c[1])}</small></div><div class="split"><article><span class="tag">柜面简报${record.level ? " · "+esc(record.level) : ""}</span><h2 style="margin-top:12px">${esc(c[0])}</h2><p>${esc(c[4])}</p><hr><b>你的任务</b><p>以银行员工身份接待客户。用自己的话了解情况，商量下一步，再确认客户的决定。</p>${(record.sceneId ? record.hasFlow : i === 0) ? '<button onclick="flow()">查询账户流水</button><p id="flow"></p>' : ""}<details ${record.level === "高级" ? "hidden" : ""}><summary>需要一点提示？</summary>先解释询问原因，一次问一件事。遇到抵触，先回应客户的顾虑。</details></article><article><div class="row"><strong>${esc(c[3])} · ${persona}</strong><small id="round"></small></div><div id="log"></div><textarea id="input" maxlength="600" placeholder="输入你想对客户说的话…" rows="2"></textarea><div id="notice" role="status"></div><div class="row"><button id="end" onclick="run(true)">结束并复盘</button><button class="primary" id="send" onclick="run(false)">发送 ↑</button></div></article></div>`;
+    `<div class="row"><button onclick="pauseSession()">‹ 暂停并返回</button><small>${record.taskTitle ? "任务 · "+esc(record.taskTitle)+"　/　" : ""}已自动保存　/　${esc(c[1])}</small></div><div class="split"><article><span class="tag">柜面简报${record.level ? " · "+esc(record.level) : ""}</span><h2 style="margin-top:12px">${esc(c[0])}</h2><p>${esc(c[4])}</p><hr><b>你的任务</b><p>以银行员工身份接待客户。用自己的话了解情况，商量下一步，再确认客户的决定。</p>${(record.sceneId ? record.hasFlow : i === 0) ? '<button onclick="flow()">查询账户流水</button><p id="flow"></p>' : ""}<details ${record.level === "高级" ? "hidden" : ""}><summary>需要一点提示？</summary>先解释询问原因，一次问一件事。遇到抵触，先回应客户的顾虑。</details></article><article><div class="row"><strong>${esc(c[3])} · ${persona}</strong><small id="round"></small></div><div id="log"></div><textarea id="input" maxlength="600" placeholder="输入你想对客户说的话…" rows="2"></textarea><div id="notice" role="status"></div><div class="row"><button id="end" onclick="run(true)">结束并复盘</button><button class="primary" id="send" onclick="run(false)">发送 ↑</button></div></article></div>`;
   if (record.ai && !outcome && record.status !== "abandoned") attachVoice();
   setupDraftSize($("input"));
   $("input").onkeydown = (e) => {
@@ -162,6 +163,11 @@ async function init() {
   ai = await (await fetch("/mode")).json();
   $("mode").innerText = ai ? "AI 陪练 · OpenAI" : "离线演练";
   home();
+  const sid = new URLSearchParams(location.search).get("training");
+  if (/^[a-f0-9]{32}$/.test(sid)) {
+    history.replaceState(null, "", "/");
+    await openSession(sid);
+  }
 }
 init().catch(
   () => ($("app").innerText = "请运行 app.py 并访问 http://127.0.0.1:8000"),

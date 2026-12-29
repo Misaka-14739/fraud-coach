@@ -22,7 +22,7 @@ function recordRow(item) {
   const action =
     { done: "查看报告", abandoned: "查看对话", pending: "继续评分" }[status] ||
     "继续训练";
-  return `<div class="entry row"><div><b>${esc(item.title || cases[i]?.[0] || "旧案例")}</b>　<span class="tag">${states[status]}</span>
+  return `<div class="entry row"><div><b>${item.taskTitle ? "任务 · "+esc(item.taskTitle)+" ／ " : ""}${esc(item.title || cases[i]?.[0] || "旧案例")}</b>　<span class="tag">${states[status]}</span>
  <div><small>${new Date(updated).toLocaleString()} · ${item.level ? esc(item.level+" · "+item.customer)+" · " : ""}${esc(persona)} · ${ai ? "AI" : "离线"} · ${rounds} 轮</small></div></div>
  <div class="row">${score != null ? `<strong>${score} 分</strong><small>${esc(result)}</small>` : ""}
  <button onclick="openSession('${id}')">${action}</button>
@@ -34,7 +34,7 @@ async function manage(id, version, action) {
     busy ||
     !confirm(
       action === "delete"
-        ? "永久删除这次训练及其报告？"
+        ? "永久删除这次训练及其报告？已完成的任务成绩仍会保留。"
         : "结束本次练习并保留对话？放弃后无法继续。",
     )
   )
@@ -48,6 +48,17 @@ async function manage(id, version, action) {
   } finally {
     busy = false;
   }
+}
+async function pendingTasks(progress) {
+  try {
+    const response = await fetch("/api/tasks/pending");
+    if (!response.ok) return;
+    const {count, overdue} = await response.json();
+    if (count && progress.isConnected) {
+      progress.insertAdjacentHTML("afterbegin", `<article class="resume row"><b>还有 ${count} 项培训任务未完成${overdue ? "，其中 "+overdue+" 项已逾期" : ""}</b>
+        <a href="/tasks">查看我的任务 →</a></article>`);
+    }
+  } catch { /* The navigation link remains available. */ }
 }
 async function dashboard() {
   const box = $("history"),
@@ -63,6 +74,7 @@ async function dashboard() {
     progress.innerHTML = live.length
       ? `<article class="resume"><div class="row"><h3>接着上次练习</h3><a href="#history">全部未完成 · ${live.length}</a></div>${recordRow(live[0])}</article>`
       : "";
+    pendingTasks(progress);
     box.innerHTML = `<div class="row"><h2>训练记录</h2><div class="row">
  <select aria-label="场景筛选" id="filterCase" onchange="filterHistory()"><option value="">全部场景</option>${cases.map((c, n) => `<option value="${n}">${esc(c[0])}</option>`).join("")}</select>
  <select aria-label="状态筛选" id="filterStatus" onchange="filterHistory()"><option value="">全部状态</option><option value="live">未完成</option>${Object.entries(
