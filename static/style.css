@@ -449,3 +449,21 @@ header nav button { padding:7px 12px; font-size:14px; }
 #adminPanel a:is(:hover,:focus-visible,[aria-current]){background:#e6f6f1;color:#08675e}
 #adminPanel a[aria-current]::after{content:"✓";float:right}
 #adminPanel[hidden]{display:none}
+
+.voiceBar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:10px; color:#526b82; font-size:13px; }
+.voiceBar button { padding:7px 11px; font-size:14px; border-radius:8px; }
+#voiceStart svg { vertical-align:middle; margin-right:4px; }
+#voiceHint { flex:1 1 115px; font-variant-numeric:tabular-nums; }
+#voiceMeter { width:70px; accent-color:#00796b; }
+#voiceStop { background:#00796b; color:white; }
+#voiceCancelBtn { background:transparent; }
+
+/* Two lines at rest, up to eight lines before scrolling. */
+#input {
+  field-sizing: content;
+  min-height: calc(3.4em + 26px);
+  max-height: clamp(calc(3.4em + 26px), 34vh, calc(13.6em + 26px));
+  overflow-y: auto;
+  resize: none;
+  display: block;
+}
