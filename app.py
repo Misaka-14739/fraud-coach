@@ -11,6 +11,7 @@ import knowledge
 import auth
 import case_admin
 from training import register
+from voice import register_voice
 from werkzeug.exceptions import HTTPException
 import sqlite3
 from agents import generate, OUTCOMES, LIMIT
@@ -30,6 +31,7 @@ if os.getenv("ENABLE_AI", "").lower() == "true":
 
 app.config["TRAINING_DB"] = ROOT / "training.sqlite3"
 register(app, cases, lambda: (client, model))
+register_voice(app, lambda: client)
 
 
 @app.after_request
