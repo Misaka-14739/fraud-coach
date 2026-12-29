@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>培训任务 · 守望</title>
+<link rel="stylesheet" href="/static/style.css?v=18a">
+<link rel="stylesheet" href="/static/tasks.css?v=18e">
+<header><nav><strong><span style="color:#00826e">◈ 守望</span>　银行反诈陪练</strong>
+<a href="/" style="margin-left:auto">场景库</a></nav></header>
+<script src="/static/account.js"></script>
+<main>
+  <div class="row"><h1 id="heading">培训任务</h1><div class="row"><div id="tabs" class="row filters" hidden><button id="current">任务概览</button><button id="past">历史培训</button></div><button id="new" class="primary" hidden>＋ 新建任务</button></div></div>
+  <p role="status" id="message">正在读取任务…</p>
+
+  <section id="board">
+    <div id="overview"></div>
+    <div id="records" hidden>
+      <article>
+        <form id="search">
+          <label>员工账号<input name="employee" type="search" placeholder="输入账号关键词"></label>
+          <label>任务或场景<input name="title" type="search" placeholder="输入任务或场景关键词"></label>
+          <label>完成日期从<input name="start" type="date"></label>
+          <label>至<input name="end" type="date"></label>
+          <label>得分<input name="score" type="number" min="0" max="100" placeholder="0–100"></label>
+          <div class="row"><button class="primary">查询</button><button type="button" id="clear">清空</button></div>
+        </form>
+      </article>
+      <article><div class="row"><h3>培训记录</h3><div class="row" id="recordPages"></div></div><div id="results" aria-live="polite"></div></article>
+      <article id="personal" hidden></article>
+    </div>
+  </section>
+
+</main>
+<dialog aria-labelledby="formTitle" id="editor">
+<form id="plan">
+  <div class="row"><h2 id="formTitle">新建培训任务</h2><button type="button" id="cancel">取消</button></div>
+  <label>任务名称<input name="title" required maxlength="60" placeholder="例如 新户取现专项训练"></label>
+  <label>训练场景<select name="scene" required></select></label>
+  <div class="pair"><label>难度<select name="level"><option>初级</option><option selected>中级</option><option>高级</option></select></label>
+  <label>及格分数<input type="number" name="threshold" min="0" max="100" required value="80"></label></div>
+  <label>截止时间（北京时间）<input name="deadline" type="datetime-local" required></label>
+  <label>分配范围<select name="scope"><option value="all">全部在用员工</option><option value="some">指定员工</option></select></label>
+  <input type="search" id="pick" aria-label="搜索指定员工" placeholder="搜索员工账号" hidden><div id="names" hidden></div>
+  <p id="info"></p><p id="error" role="alert"></p>
+  <button class="primary" id="publish">发布任务</button>
+</form></dialog>
+<script src="/static/tasks.js?v=18e"></script>
+</html>

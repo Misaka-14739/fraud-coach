@@ -2,6 +2,17 @@
 
 银行柜面反诈沟通陪练。选择一笔虚构业务，用自己的话询问客户，核实线索并商量下一步。练习结束后，可以逐轮查看客户反应、六维得分和支持核查的资料。七类场景中包含正常装修付款，练习时也要避免无依据拒办。
 
+## v1.8.0 培训任务管理与员工能力分析
+
+管理员在「管理中心 → 培训管理」发布任务，指定场景、员工、及格线和北京时间截止时间。员工从「我的任务」进入，可暂停、继续或重练。场景库自主练习单独保存。
+
+- **找培训**　按名称、场景、发布日期和关闭状态查询。每次发布独立成期，同名培训也分开统计。
+- **查进度**　进入本期概览，组合使用账号搜索和已达标、未达标、未完成筛选。培训、员工、练习记录均按每页 10 条展示。
+- **看成绩**　查看个人每次练习的六维明细和团队均值。每人取最高完成分，完成率以全名单为分母，及格率和平均分只计已完成人员。CSV 始终导出本期全员。
+- **升级**　从 v1.7.0 升级前停服并备份本地数据库和配置。启动后沿用现有账号、训练记录和知识库，无需新增依赖。旧版自主练习不会自动计入任务。
+
+[培训使用与验收说明](docs/training-tasks.md) · [发布说明](docs/release-v1.8.0.md) · [员工语音输入](docs/voice-input.md) · [案例管理](docs/case-admin.md)
+
 ## v1.5.0 知识库与复盘
 
 - [本地知识库](docs/knowledge.md) 随项目提供 158 个学习片段，支持按关键词查找原文和出处。
@@ -9,7 +20,7 @@
 - [核查依据](docs/rag-review.md) 在已完成的 AI 报告中按需生成。点击轮次回看原话，展开引文检查依据。生成失败不会改变原评分。
 - 结束判定核对本轮新增线索，区分客户已经形成行动计划与仍在请求协助。
 
-仅供本地单人模拟训练。只使用虚构对话和获准使用的资料。请勿输入客户信息、内部制度或真实流水。练习结果不能用于实际交易决策或员工考核。开发服务仅在本机运行。
+仅供本机多账号模拟训练。只使用虚构对话和获准使用的资料。请勿输入客户信息、内部制度或真实流水。练习结果不能用于实际交易决策或员工考核。开发服务仅在本机运行。
 
 ## 首次启动
 
@@ -21,6 +32,7 @@ Windows PowerShell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-kb.txt
 .\.venv\Scripts\python.exe knowledge.py build
+.\.venv\Scripts\python.exe -m flask --app app create-admin manager
 .\.venv\Scripts\python.exe app.py
 ```
 
@@ -30,8 +42,11 @@ macOS 或 Linux
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt -r requirements-kb.txt
 .venv/bin/python knowledge.py build
+.venv/bin/python -m flask --app app create-admin manager
 .venv/bin/python app.py
 ```
+
+仅在首次使用时运行 create-admin 创建管理员，已有账号请跳过。用管理员登录后，在管理中心邀请员工，通过一次性邀请码注册员工账号。
 
 打开 [场景库](http://127.0.0.1:8000/) 或 [知识库](http://127.0.0.1:8000/knowledge)。检索“96110预警来电”应能看到警方提示摘要。按 Ctrl+C 停止。下文用 python 表示项目虚拟环境中的解释器。
 

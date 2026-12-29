@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 
+import assignments
 import case_admin
 import knowledge
 from rag_review import coach
@@ -34,6 +35,7 @@ def connect():
         if "owner_id" not in {r[1] for r in db.execute("PRAGMA table_info(sessions)")}:
             db.execute("ALTER TABLE sessions ADD COLUMN owner_id TEXT")
         db.execute("CREATE INDEX IF NOT EXISTS by_owner ON sessions(owner_id, updated)")
+    db.executescript(assignments.SCHEMA)
     return db
 
 
@@ -54,6 +56,7 @@ def save(session):
                 WHERE id=? AND version=? AND owner_id=?""", (*values, old, owner()))
             if not changed.rowcount:
                 abort(409, "记录已经变化，请刷新页面。")
+        assignments.record(db, session, not old)
     return session
 
 
@@ -87,6 +90,7 @@ def public(session):
 
 def register(app, cases, settings):
     # One local Flask process. Reject overlapping writes instead of double billing.
+    assignments.register(app, cases, settings, connect)
     lock = threading.Lock()
     active = set()
 
@@ -99,7 +103,7 @@ def register(app, cases, settings):
     def listing():
         with closing(connect()) as db:
             rows = db.execute("""SELECT id,version,updated,
-                payload->>'$.i' AS i, payload->>'$.sceneId' AS sceneId, payload->>'$.snapshot[0]' AS title,
+                payload->>'$.taskTitle' AS taskTitle, payload->>'$.i' AS i, payload->>'$.sceneId' AS sceneId, payload->>'$.snapshot[0]' AS title,
                 payload->>'$.snapshot[2]' AS level, payload->>'$.snapshot[3]' AS customer, payload->>'$.persona' AS persona,
                 payload->>'$.ai' AS ai, payload->>'$.status' AS status,
                 payload->>'$.score' AS score, payload->>'$.r.outcome' AS result,
@@ -116,6 +120,14 @@ def register(app, cases, settings):
         data = request.get_json()
         if not isinstance(data, dict):
             abort(400)
+        task = {}
+        if "taskId" in data:
+            if set(data) != {"taskId"}:
+                abort(400)
+            tid = data["taskId"]
+            with closing(connect()) as db:
+                data, title, threshold = assignments.session_config(db, tid)
+            task = dict(taskId=tid, taskTitle=title, taskThreshold=threshold)
         i, persona = data.get("i"), data.get("persona")
         if persona not in ("平和","急躁","谨慎"):
             abort(400)
@@ -144,7 +156,7 @@ def register(app, cases, settings):
             extra = dict(snapshot=case, template=key, level=level)
         else:
             case = cases[i]
-        return jsonify(public(save(dict(**extra, trace=initial(persona), id=uuid.uuid4().hex, version=0, status="active",
+        return jsonify(public(save(dict(**extra, **task, trace=initial(persona), id=uuid.uuid4().hex, version=0, status="active",
                                  i=i, persona=persona, ai=client is not None,
                                  h=[case[5]], flow=False, outcome=None))))
 
@@ -178,6 +190,7 @@ def register(app, cases, settings):
                 return jsonify(public(save(session)))
             if data.get("action") == "delete":
                 with closing(connect()) as db, db:
+                    db.execute("UPDATE roster SET active=NULL WHERE active=? AND uid=?", (sid, owner()))
                     db.execute("DELETE FROM sessions WHERE id=? AND owner_id=?", (sid, owner()))
                 return jsonify(deleted=True)
             return jsonify(public(advance(session, data, cases, *settings())))

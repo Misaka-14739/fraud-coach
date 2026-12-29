@@ -19,12 +19,15 @@
     const admin = user.role === "admin";
     nav.querySelector("#accountName").textContent =
       (admin ? "管理员" : "员工") + " · " + user.name;
-    if (!admin) return;
+    if (!admin) {
+      nav.querySelector("#accountName").insertAdjacentHTML("beforebegin", '<a href="/tasks" style="color:#08675e">我的任务</a>');
+      return;
+    }
     const wrap = document.createElement("div");
     wrap.id = "adminNav";
     wrap.innerHTML = `<button id="adminLink" aria-expanded="false" aria-controls="adminPanel">管理中心</button>
       <div id="adminPanel" hidden><div>
-        <a href="/admin">员工管理</a><a href="/admin/cases">案件管理</a>
+        <a href="/tasks">培训管理</a><a href="/admin">员工管理</a><a href="/admin/cases">案件管理</a>
       </div></div>`;
     nav.querySelector("#logoutBtn").before(wrap);
     const trigger = wrap.querySelector("button"), panel = wrap.querySelector("#adminPanel");
