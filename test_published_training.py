@@ -60,6 +60,29 @@ class PublishedTests(unittest.TestCase):
         for field in ("内部原文","内部分析","隐藏线索","取四万元","到账五万元","核实取现用途","模拟客户背景"):
             self.assertNotIn(field,str(s))
 
+    def test_versioned_profile(self):
+        profile=dict(salutation=dict(value="林某",origin="原文",visible=True),
+                     occupation=dict(value="教师",origin="虚构"))
+        def save(version):
+            return self.admin.patch(self.url,json=dict(version=version,profile=profile,fiction=""),headers=HEAD)
+        self.assertEqual(save(2).status_code,422)
+        profile["salutation"]["origin"]="虚构"
+        self.assertFalse(save(2).json["reviewed"])
+        def post(endpoint,version,**data):
+            return self.admin.post(self.url+"/"+endpoint,json=dict(version=version,**data),headers=HEAD)
+        self.assertEqual(post("publish",3,event=0).status_code,409)
+        self.assertEqual(post("trial",3,action="start").status_code,409)
+        self.assertTrue(post("approve",3).json["reviewed"])
+        self.assertEqual(post("trial",4,action="start").json["customer"],"林某")
+        self.assertEqual(post("publish",4,event=0).status_code,200)
+        session=self.create(sceneVersion=4)
+        self.assertEqual(session["brief"][3],"林某")
+        self.assertNotIn("教师",str(session))
+        paused=self.act(session,"pause")
+        profile["salutation"]["value"]="张某"
+        self.assertFalse(save(4).json["reviewed"])
+        self.assertEqual(self.staff.get("/sessions/"+paused["id"]).json["brief"][3],"林某")
+
     def test_levels(self):
         self.publish()
         self.assertIn("提示",self.create(level="初级")["brief"][4])
@@ -89,6 +112,34 @@ class PublishedTests(unittest.TestCase):
         self.assertIn("取四万元",str(self.calls[0]))
         self.assertNotIn("核实取现用途",str(self.calls[0]))
 
+    def test_trial_and_resumed_session_finish_together(self):
+        self.publish()
+        session = self.create()
+        history, disclosures = [], []
+        turns = [
+            ("请问身份证和银行卡带了吗？您要取多少？","证件和卡都带了，我取四万。"),
+            ("取现是什么用途？","买二手车。"),
+            ("现金交出去难追回，请先暂停取现，去车管所核实。","我知道有风险，先不取现。要去哪里核实"),
+            ("建议您到车管所核实过户条件。","我会去车管所核实过户条件。"),
+        ]
+        for n, (question, answer) in enumerate(turns):
+            self.answer.update(dynamic_reply(answer,disclosed=n<2,unresolved=n==2))
+            trial = self.admin.post(self.url+"/trial",headers=HEAD,json=dict(
+                action="talk",version=2,message=question,history=history,disclosures=disclosures))
+            self.assertEqual(trial.status_code,200,trial.json)
+            result = trial.json
+            session = self.act(session,"send",question)
+            self.assertEqual(result["reply"], session["h"][-1])
+            self.assertEqual(result["state"],"success" if n==3 else "continue")
+            self.assertEqual(result["state"],session["outcome"] or "continue")
+            if n==2:
+                self.act(session,"pause")
+                session = self.staff.get("/sessions/"+session["id"]).json
+            history.extend([question,answer])
+            disclosures.append(result["disclosed"])
+        self.assertEqual(session["status"],"pending")
+        self.assertEqual(len(self.calls),8)
+
     def test_grading_and_rag(self):
         self.publish()
         s = self.act(self.create(),"flow")
@@ -116,3 +167,24 @@ class PublishedTests(unittest.TestCase):
         self.assertEqual(result["r"]["coach"]["citations"][0]["quote"],quote)
         self.assertEqual(result["score"],10)
         self.assertEqual(result,self.staff.get("/sessions/"+s["id"]).json)
+
+    def test_memory_after_pause_matches_trial(self):
+        self.publish()
+        session = self.create()
+        q = "身份证和银行卡都带了吗？"
+        a = "身份证和银行卡都在包里。"
+        self.answer.update(dynamic_reply(a))
+        session = self.act(session, "send", q)
+        self.act(session, "pause")
+        session = self.staff.get("/sessions/"+session["id"]).json
+        followup = "您的银行卡是不是在家里？"
+        self.answer.update(dynamic_reply("在包里。"))
+        updated = self.act(session, "send", followup)
+        trial = self.admin.post(self.url+"/trial", headers=HEAD, json=dict(
+            action="talk", version=2, message=followup, history=[q,a], disclosures=[False]))
+        self.assertEqual(trial.status_code, 200)
+        memories = [json.loads(c["messages"][1]["content"])["本场记忆"] for c in self.calls[-2:]]
+        self.assertEqual(memories[0], memories[1])
+        self.assertIn("包里", str(memories[0]))
+        self.assertNotIn("家里", str(memories[0]))
+        self.assertNotIn("本场记忆", str(updated))

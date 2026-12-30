@@ -30,7 +30,7 @@ function review(r, mode = ai) {
     "沟通",
     "事实核查",
     "风险解释",
-    r.normal ? "业务处理" : "暂缓操作",
+    "业务处置",
     "独立核实",
     "确认行动",
   ];
@@ -53,13 +53,13 @@ function review(r, mode = ai) {
  ${session?.taskId ? `<p>任务 · ${esc(session.taskTitle)}　及格线 ${session.taskThreshold} 分　按最高分统计</p>` : ""}
  ${esc(r.summary)}${r.reason ? `<div><small>结束原因　${esc(r.reason)}</small></div>` : ""}</div>
  <article><div class="row"><h3>六维能力</h3><small>雷达图按各项得分率展示</small></div>
- <div class="metrics">${radar(r.rows, labels)}<div>${r.rows.map((x, n) => `<div class="row"><span>${n === 3 && r.normal ? "业务处理" : names[n]}</span><b>${x.score} / ${max[n]}</b></div><div class="track"><div style="width:${(100 * x.score) / max[n]}%"></div></div>`).join("")}</div></div></article>
+ <div class="metrics">${radar(r.rows, labels)}<div>${r.rows.map((x, n) => `<div class="row"><span>${names[n]}</span><b>${x.score} / ${max[n]}</b></div><div class="track"><div style="width:${(100 * x.score) / max[n]}%"></div></div>`).join("")}</div></div></article>
  <div class="grid insights">${["值得保持", "需要留意", "下次可以这样说"].map((s, n) => `<article><h3>${s}</h3>${esc([r.good || r.rows.find((x, j) => x.score >= max[j] * 0.8)?.tip || "可展开下方记录，回看本次沟通。", r.issue || r.rows.find((x, j) => x.score < max[j])?.tip || "继续保持核实习惯。", r.rewrite][n])}</article>`).join("")}</div>
  ${behaviorReport(r.trace)}
  ${knowledgeCoach(r, mode)}
  <article class="evidence dialogue">
  ${dialogueReport(r, turns, mode)}
- ${r.actions ? `<details><summary>评分明细与遗漏项</summary><small>每项只计一次，各维度独立封顶、最低为零。系统操作单列。</small>${r.actions.map((a) => `<div class="row rule"><span>${esc(a.label)} · ${a.turn ? "第 " + Number(a.turn) + " 轮" : a.system ? "查询记录" : "未识别"}</span><b>${a.turn || a.system ? (a.points > 0 ? "+" : "") + Number(a.points) : "0 / " + Number(a.points)}</b></div>`).join("")}</details>` : ""}
+ ${r.actions ? `<details><summary>评分明细与遗漏项</summary><small>每项只计一次，各维度独立封顶、最低为零。系统操作单列。</small>${r.actions.map((a) => `<div class="row rule"><span>${esc(a.label)} · ${a.turn ? "第 " + Number(a.turn) + " 轮" : a.system ? "查询记录" : a.unverified ? "原话或信息可见时间未核对通过" : "未识别"}</span><b>${a.turn || a.system ? (a.points > 0 ? "+" : "") + Number(a.points) : "0 / " + Number(a.points)}</b></div>`).join("")}</details>` : ""}
 
  ${session?.brief ? `<hr><b>本次案例 · ${esc(session.level)}</b><p>${esc(c[3])}　${esc(c[4])}</p>${session.statement ? `<p>${esc(session.statement)}</p>` : ""}` : ""}<hr><b>案例要点</b><p>${esc(c[10])}</p><small>评分仅用于练习，实际业务按本行制度执行。</small></article>
  <div class="row controls"><button onclick="home()">返回场景库</button>${session?.taskId ? '<button class="primary task-return" onclick="location.assign(&quot;/tasks&quot;)">返回我的任务 →</button>' : '<button class="primary" onclick="start(i,true)">再练一次</button>'}</div></section>`;
@@ -137,6 +137,11 @@ function dialogueReport(r, turns, mode) {
     const notes = [...new Set(items.map(a => a.note?.trim()).filter(Boolean))];
     const comment = mode && r.coaching?.[index];
     const feedback = comment || (mode ? notes.join(" ") : "");
+    const titles = {empathy:"共情依据", compare:"交叉核实依据", decision:"处置依据",
+      check:"合同核对", account:"收款账户", payment:"金额与付款时间", explain:"判断依据",
+      harm:"后果或防范", verify:"独立核实", plan:"行动确认"};
+    const evidence = comment ? items.filter(a => Object.hasOwn(titles, a.code) && a.note)
+      .map(a => `<p><b>${titles[a.code]}</b> ${esc(a.note)}</p>`).join("") : "";
     const marker = point?.fact != null ? '<small>客户透露新线索</small>' : "";
     return `<details class="turn"${index === 0 ? " open" : ""}>
       <summary>第 ${n} 轮　${tags} ${marker}</summary>
@@ -144,7 +149,7 @@ function dialogueReport(r, turns, mode) {
       <p><b>客户</b>${esc(h[2*n] ?? "")}</p>
       ${changes(r.trace, n)}
       ${feedback ? `<div class="coach"><b>${comment ? "AI 教练点评" : "评分依据"}</b>${esc(feedback)}</div>` : ""}
-    </details>`;
+    ${evidence}</details>`;
   });
   return `<div class="row"><h3>对话深度复盘</h3>
     <div class="controls"><button onclick="expandTurns(true)">全部展开</button>

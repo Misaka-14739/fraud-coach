@@ -36,6 +36,7 @@
   function reset(){
     epoch++; history=[]; pending=false;
     disclosures=[]; provisional=null; finalLabel="";
+    get("tryCustomer").textContent=[config.customer||"模拟客户",persona.value].join(" · ");
     metrics(config.personas[persona.value],["开场"]);
     log.replaceChildren();
     bubble(config.opening);
@@ -62,7 +63,7 @@
         disclosures.push(result.disclosed);
         provisional=result.provisional;
         if(result.state!=="continue") finalLabel=result.label;
-        if(provisional) status.textContent="客户同意暂缓，可再确认下一步安排。";
+        if(provisional) status.textContent="客户已接受安全建议，可再确认下一步安排。";
         metrics(result.values,result.events);
         bubble(message,true);
         bubble(result.reply);
@@ -90,7 +91,7 @@
     get("tryDynamics").open=window.innerWidth>700;
     get("tryTitle").textContent=data.title;
     get("tryBrief").textContent=data.brief;
-    get("tryVersion").textContent=[data.business,"草稿 v"+version].filter(Boolean).join(" · ");
+    get("tryVersion").textContent=[data.business,"场景 v"+version].filter(Boolean).join(" · ");
     reset();
     modal.showModal();
     modal.scrollTop=0;

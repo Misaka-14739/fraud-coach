@@ -1,5 +1,6 @@
 """Administrator-only source cases and versioned scenario drafts."""
 import json
+import customer_profile as profiles
 import time
 from uuid import uuid4
 
@@ -46,6 +47,12 @@ class Scene(StrictInput):
 
 
 class Draft(StrictInput):
+    profile: dict[str,profiles.Attribute] = Field(default_factory=dict,max_length=4)
+
+    @property
+    def pending(self):
+        return bool(self.fiction or self.profile) and not self.reviewed
+
     fiction: str = Field(default="", max_length=4000)
     reviewed: bool = False
     title: str = Field(min_length=1, max_length=100)
@@ -89,8 +96,12 @@ def detail(db, row):
 
 def customer_context(draft):
     scene = draft.scenes[0]
-    return dict(业务=scene.business, 简报=scene.brief, 背景=scene.background,
+    role = dict(业务=scene.business, 简报=scene.brief, 背景=scene.background,
                 线索=scene.clues, 流水=scene.statement, 已审核设定=draft.fiction)
+    if draft.profile:
+        role["客户资料"] = {profiles.LABELS[k]:{"内容":v.value,"来源":v.origin,"柜面已知":v.visible}
+                          for k,v in draft.profile.items()}
+    return role
 
 
 def training_snapshot(cid, version, level):
@@ -101,7 +112,7 @@ def training_snapshot(cid, version, level):
         row = db.execute("SELECT payload FROM case_revisions WHERE case_id=? AND version=?",
                          (cid, version)).fetchone()
     draft = Draft.model_validate_json(row["payload"])
-    if draft.fiction and not draft.reviewed:
+    if draft.pending:
         abort(409, "该版本的设定尚未审核。")
     scene = draft.scenes[0]
     brief = scene.brief
@@ -112,7 +123,7 @@ def training_snapshot(cid, version, level):
     elif level == "高级":
         brief = f"客户到柜面咨询{scene.business}业务，请独立核查。"
     return dict(sceneId=cid, sceneVersion=version, level=level,
-                snapshot=[scene.title, scene.business, level, f"模拟客户 · v{version}", brief, scene.opening],
+                snapshot=[scene.title, scene.business, level, profiles.caption(draft.profile,version), brief, scene.opening],
                 role=customer_context(draft), goals=scene.goals)
 
 
@@ -141,7 +152,7 @@ def listing():
             coalesce(p.event,0) AS event, CASE WHEN p.action='publish' THEN p.version END AS live,
             payload->>'$.title' AS title,
             COALESCE(payload->>'$.reviewed',0) AS reviewed,
-            length(COALESCE(payload->>'$.fiction',''))>0 AS has_fiction, json_array_length(payload,'$.scenes') AS count
+            (length(COALESCE(payload->>'$.fiction',''))>0 OR coalesce(payload->>'$.profile','{}')!='{}') AS has_fiction, json_array_length(payload,'$.scenes') AS count
             FROM case_revisions AS r LEFT JOIN case_publications p ON p.event=(
               SELECT max(event) FROM case_publications WHERE case_id=r.case_id)
             WHERE r.version=(SELECT max(version) FROM case_revisions
@@ -200,8 +211,8 @@ def write(cid=None, action=None):
                     ("隐藏线索", scene.clues), ("评分要点", scene.goals)) if not value]
                 if missing:
                     abort(422, "发布前请补充" + "、".join(missing) + "。")
-                if candidate.fiction and not candidate.reviewed:
-                    abort(409, "请先审核虚构设定。")
+                if candidate.pending:
+                    abort(409, "请先审核人物资料和演练设定。")
                 target = version
             elif target is None:
                 abort(409, "当前没有已发布版本。")
@@ -216,8 +227,8 @@ def write(cid=None, action=None):
             status = "archived" if action == "archive" else "draft"
             payload = row["payload"]
             if action == "approve":
-                if not previous.get("fiction") or previous.get("reviewed"):
-                    abort(409, "请先保存待审核的虚构设定。")
+                if not (previous.get("fiction") or previous.get("profile")) or previous.get("reviewed"):
+                    abort(409, "请先保存待审核的设定。")
                 payload = json.dumps(dict(previous, reviewed=True), ensure_ascii=False, separators=(",", ":"))
             db.execute("INSERT INTO case_revisions VALUES(?,?,?,?,?,?)",
                        (cid, version+1, status, payload, g.user["id"], time.time_ns()//1000000))
@@ -236,6 +247,11 @@ def write(cid=None, action=None):
             if field == "scenes":
                 abort(422, "一份案件须对应一个训练场景。")
             abort(422, f"请检查字段 {field} 的内容、类型或长度。")
+        for key, item in draft.profile.items():
+            if not profiles.valid(key,item.value):
+                abort(422,"请检查人物资料。年龄应为 1 至 120 岁，性别为男或女。")
+            if item.origin == "原文" and not profiles.supported(key,item.value,draft.text):
+                abort(422,profiles.LABELS[key]+"在案例概述中缺少对应原文，请核对或改为虚构。")
         known = {s["id"] for s in previous.get("scenes", [])}
         for scene in draft.scenes:
             if scene.id:
@@ -244,7 +260,7 @@ def write(cid=None, action=None):
                 known.remove(scene.id)
             else:
                 scene.id = uuid4().hex
-        if draft.reviewed and draft.model_dump() != previous:
+        if draft.reviewed and draft.model_dump() != {"profile":{},**previous}:
             draft.reviewed = False
         payload = draft.model_dump_json()
         if len(payload.encode()) > 110000:
