@@ -33,6 +33,19 @@ class GenerationTests(unittest.TestCase):
         self.addCleanup(client.close)
         self.enterContext(patch.object(app,"client",client))
 
+    def test_profile_requires_source(self):
+        self.use_model(dict(ANSWER,age="52岁",salutation="蔡某",gender="男",occupation="工人"))
+        result=self.post().json["profile"]
+        self.assertEqual(set(result),{"age","salutation"})
+        self.assertEqual(result["age"],dict(origin="原文",value="52岁",visible=True))
+        self.assertTrue(result["salutation"]["visible"])
+
+    def test_all_extracted_fields_visible(self):
+        self.use_model(dict(ANSWER,age="52岁",salutation="蔡某",gender="女",occupation="教师"))
+        profile=self.post(text="蔡某，女，52岁，教师，本人到柜面取现。").json["profile"]
+        self.assertEqual(len(profile),4)
+        self.assertTrue(all(item["visible"] for item in profile.values()))
+
     def post(self,**data):
         return self.admin.post(URL,json={"text":CAI,**data},headers=drafts.HEAD)
 

@@ -467,3 +467,14 @@ header nav button { padding:7px 12px; font-size:14px; }
   resize: none;
   display: block;
 }
+
+#sceneTools, #categories, #scenePages {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#sceneTools {justify-content:space-between;margin:6px 0 14px}
+#sceneTools p {margin:0}
+#sceneSearch {font:inherit;color:inherit;width:min(100%,310px);padding:9px 13px;border:1px solid #c8d9e9;border-radius:10px}
+#categories {margin-bottom:18px;scroll-margin-top:18px}
+#categories button,#scenePages button {padding:7px 14px}
+#scenePages {justify-content:center;margin-top:18px}
+#cards .card,.split article strong {min-width:0;overflow-wrap:anywhere}
+#cards .card .row {flex-wrap:wrap}
+@media(max-width:680px){#sceneSearch{width:100%}}

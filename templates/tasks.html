@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>培训任务 · 守望</title>
-<link rel="stylesheet" href="/static/style.css?v=18a">
+<link rel="stylesheet" href="/static/style.css?v=19a">
 <link rel="stylesheet" href="/static/tasks.css?v=18e">
 <header><nav><strong><span style="color:#00826e">◈ 守望</span>　银行反诈陪练</strong>
 <a href="/" style="margin-left:auto">场景库</a></nav></header>
@@ -35,6 +35,8 @@
 <form id="plan">
   <div class="row"><h2 id="formTitle">新建培训任务</h2><button type="button" id="cancel">取消</button></div>
   <label>任务名称<input name="title" required maxlength="60" placeholder="例如 新户取现专项训练"></label>
+  <label>业务分类<select id="sceneType"></select></label>
+  <label>查找场景<input id="sceneFilter" type="search" placeholder="输入场景名称"></label>
   <label>训练场景<select name="scene" required></select></label>
   <div class="pair"><label>难度<select name="level"><option>初级</option><option selected>中级</option><option>高级</option></select></label>
   <label>及格分数<input type="number" name="threshold" min="0" max="100" required value="80"></label></div>
@@ -44,5 +46,6 @@
   <p id="info"></p><p id="error" role="alert"></p>
   <button class="primary" id="publish">发布任务</button>
 </form></dialog>
-<script src="/static/tasks.js?v=18e"></script>
+<script src="/static/business.js?v=19a"></script>
+<script src="/static/tasks.js?v=19a"></script>
 </html>

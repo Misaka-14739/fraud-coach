@@ -291,13 +291,28 @@ function openEditor() {
   form.reset();
   $("error").textContent="";
   const f=form.elements;
-  f.scene.replaceChildren();
-  for(const s of data.scenes) {
-    const fixed=s.key.startsWith("case/");
-    const option=new Option((fixed?"固定 · ":"动态 · ")+s.title,s.key);
-    option.disabled=fixed&&!data.ai;
-    f.scene.add(option);
+  const type=$("sceneType"), keyword=$("sceneFilter");
+  type.replaceChildren(new Option("全部业务",""));
+  for(const [name] of businessGroups) {
+    if(data.scenes.some(s=>categoryOf(s.business)===name)) type.add(new Option(name,name));
   }
+  function filterScenes() {
+    const selected=f.scene.value, q=keyword.value.trim().toLowerCase();
+    f.scene.replaceChildren();
+    for(const s of data.scenes) {
+      if(type.value && categoryOf(s.business)!==type.value || !s.title.toLowerCase().includes(q)) continue;
+      const fixed=s.key.startsWith("case/");
+      const option=new Option((fixed?"固定 · ":"动态 · ")+s.title,s.key);
+      option.disabled=fixed&&!data.ai;
+      f.scene.add(option);
+      if(s.key===selected && !option.disabled) option.selected=true;
+    }
+    if(!f.scene.querySelector("option:enabled")) {
+      f.scene.add(new Option(f.scene.length?"固定场景需启用 AI":"没有匹配的场景","",true,true),0);
+    }
+  }
+  keyword.oninput=type.onchange=filterScenes;
+  filterScenes();
   f.deadline.value=date(Date.now()/1000+7*86400).replace(" ","T");
   $("names").innerHTML=data.employees.map(e=>`<label><input type="checkbox" name="employee" value="${html(e.id)}"> ${html(e.name)}</label>`).join("");
   $("names").hidden=true;

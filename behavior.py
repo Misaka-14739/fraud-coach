@@ -21,7 +21,7 @@ EFFECTS = {
     "提供核实途径": (7, -10, -6, 7, 9),
     "确认办理方式": (5, -8, -5, 0, 7),
 }
-# One topic per turn. Prefer a still unanswered question when several match.
+# Topic matchers for the built-in scenarios.
 EXTRA = [
     ["谁打的款|哪里来|哪儿来|怎么来的|谁汇", "给哪位|交给|干啥|做啥|用作|用在哪|拿去", "工作|雇主", "熟人|认识|对方是谁", "聊天|截图|信息记录", "报酬|好处|酬劳|佣金|辛苦费|提成"],
     ["做什么|用来收", "证明|作品|职业", "使用|转借", "流水|限额"],
@@ -78,10 +78,18 @@ def feedback(i, point, answer):
         values[4] += round((100 - values[4]) * .20)
 
 
-def step(i, case, history, trace, persona):
+def routine_question(text):
+    return bool(re.search(r"身份证|银行卡|证件", text) and
+                re.search(r"带|携|出示|拿出来|给我看|在身上|在身边", text))
+
+
+def step(i, case, history, trace, persona, *, ai=False):
     text = history[-1]
     previous = trace[-1]
     known = {p["fact"]: j for j, p in enumerate(trace) if p["fact"] is not None}
+    for j, prior in enumerate(trace):
+        for extra in prior.get("extra_facts", []):
+            known.setdefault(extra, j)
     # Custom drafts have free-text clues, not the seven indexed topic tables.
     # The model flags actual disclosures; use their turn as the trace key.
     if i is None:
@@ -104,6 +112,11 @@ def step(i, case, history, trace, persona):
     if (hit("explain") or hit("pause") or hit("proceed") or hit("plan")) and not re.search(
             "请问|想问|能否|方便|能.*看|谁|哪里|什么|有没有|是否", text):
         topic = None
+    # An unanswered follow-up should not trigger a canned refusal.
+    routine = ai and routine_question(text)
+    if ai and (routine or previous.get("unresolved") or
+               (repeat and previous["fact"] is None and "直接指责" not in previous["events"])):
+        repeat = False
     events = []
     if (hit("blame") or re.search("肯定被骗|你就是|别啰嗦", text)) and not re.search("可能|担心|不一定|并非|不是说", text):
         events.append("直接指责")
@@ -138,14 +151,17 @@ def step(i, case, history, trace, persona):
         resistance = "leave" if "直接指责" in previous["events"] else "object"
     elif "重复提问" in events:
         resistance = "leave" if "重复提问" in previous["events"] and willing < 30 else "repeat"
-    elif guard >= 75 or willing < 25 or (
+    elif not routine and (guard >= 75 or willing < 25 or (
         persona == "谨慎" and len(trace) <= 2 and not any(
-            "说明核查原因" in e for e in [p["events"] for p in trace]+[events])):
+            "说明核查原因" in e for e in [p["events"] for p in trace]+[events]))):
         resistance = "why"
     elif topic == 2 and i not in (None, 6) and (not known or trust < 43 or guard > 60):
         resistance = "private"
     elif i == 0 and topic in (4,5) and (2 not in known or trust < (50 if topic == 4 else 43)):
         resistance = "private"
+    if routine and resistance == "private":
+        # Still answer the document check without providing the protected clue.
+        resistance, topic = None, None
     if resistance and "核查新线索" in events:
         events.remove("核查新线索")
         point["events"] = events or ["客户仍有顾虑"]
@@ -154,6 +170,18 @@ def step(i, case, history, trace, persona):
         # Keep the tentative reaction for the customer prompt. Finalize after disclosure.
         point["unanswered"] = adjusted(previous, [e for e in events if e != "核查新线索"])
     return point, known, topic, resistance
+
+
+def related_topics(i, case, history, trace, persona, primary):
+    """Check each clause against the same pre-turn disclosure gates."""
+    topics = [primary] if primary is not None else []
+    for part in re.split(r"[，,。；;？?！!、]|以及|另外|还有|和(?=用途|来源|收款|资金|谁|转给)", history[-1]):
+        if not part.strip() or part == history[-1]:
+            continue
+        _, _, k, blocked = step(i, case, history[:-1]+[part], trace, persona, ai=True)
+        if not blocked and k is not None and k not in topics:
+            topics.append(k)
+    return topics
 
 
 def clue(i, case, topic):

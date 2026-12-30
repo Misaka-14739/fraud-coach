@@ -60,7 +60,7 @@ class TrialTests(unittest.TestCase):
         reply=self.trial(action="talk",message="为什么？",history=["取多少？","4万元"]).json
         self.assertIn("4万元",reply["reply"])
         messages=self.calls[0]["messages"]
-        self.assertEqual(json.loads(messages[1]["content"])["对话"][1][2],"取多少？")
+        self.assertEqual(json.loads(messages[1]["content"])["本场记忆"][0]["员工原话"],"取多少？")
         self.assertEqual(json.loads(messages[1]["content"])["已审核设定"],"取4万元")
         for hidden in ["内部分析","调阅影像","考核项"]:
             self.assertNotIn(hidden,str(messages))

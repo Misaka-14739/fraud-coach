@@ -1,5 +1,6 @@
 """Version-bound dialogue preview for a single saved case."""
 import behavior
+from customer_profile import caption
 from training import send_turn
 from typing import Literal
 
@@ -27,7 +28,7 @@ def replay(scene, data):
     for idx in range(0, len(data.history), 2):
         line, answer = data.history[idx:idx+2]
         history.append(line)
-        point, _, _, resistance = behavior.step(None, None, history, trace, data.persona)
+        point, _, _, resistance = behavior.step(None, None, history, trace, data.persona, ai=True)
         if resistance:
             trace.append(point)
         else:
@@ -40,12 +41,12 @@ def replay(scene, data):
 
 def run_trial(draft, data, client, model):
     scene = draft.scenes[0]
-    if draft.fiction and not draft.reviewed:
-        abort(409, "虚构设定尚未审核，请先确认审核设定。")
+    if draft.pending:
+        abort(409, "人物资料或虚构设定尚未审核，请先确认审核设定。")
     if not scene.brief or not scene.opening:
         abort(422, "请补全柜面简报和客户开场白后保存。")
     if data.action == "start":
-        return dict(title=scene.title, business=scene.business, opening=scene.opening,
+        return dict(customer=caption(draft.profile,data.version),title=scene.title, business=scene.business, opening=scene.opening,
                     brief=scene.brief, flow=bool(scene.statement), limit=LIMIT, ai=client is not None, personas=behavior.START)
     if data.action == "flow":
         return dict(statement=scene.statement)

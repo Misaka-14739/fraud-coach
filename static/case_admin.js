@@ -30,6 +30,50 @@
     finally { busy = false; form.inert = false; el("new").disabled=false; }
   }
   const fiction=el("fiction"), note=el("fictionNote"), review=el("review");
+  const profileLabels={salutation:"称呼",gender:"性别",age:"年龄",occupation:"职业"};
+  const hints={salutation:"如 蔡某",age:"如 52岁",occupation:"如 教师"};
+  const hasSettings=row=>!!row.fiction || !!Object.keys(row.profile||{}).length;
+  for(const [name] of businessGroups) el("businessTypes").append(new Option(name,name));
+  function fillProfile(profile={}) {
+    el("profile").replaceChildren();
+    for(const [key,label] of Object.entries(profileLabels)) {
+      const row=document.createElement("div"), item=profile[key];
+      const input=key==="gender" ? '<select><option value="">未填写</option><option>男</option><option>女</option></select>'
+        : `<input maxlength="24" placeholder="${hints[key]}">`;
+      row.innerHTML=`<label>${label}${input}</label>
+        <select aria-label="${label}来源"><option value="" disabled>未设置</option><option>虚构</option><option>原文</option></select>
+        <label><input type="checkbox">柜面可见</label>`;
+      row.dataset.attribute=key;
+      const field=row.querySelector("label").lastElementChild;
+      const origin=row.children[1], visible=row.querySelector("input[type=checkbox]");
+      field.value=item?.value||"";
+      origin.value=item?.origin||"";
+      visible.checked=!!item?.visible;
+      function sync() {
+        const empty=!field.value.trim();
+        origin.disabled=visible.disabled=empty;
+        if(empty) {
+          origin.value="";
+          visible.checked=false;
+        } else if(!origin.value) origin.value="虚构";
+      }
+      field.oninput=sync;
+      origin.oninput=()=>{visible.checked=origin.value==="原文";};
+      sync();
+      el("profile").append(row);
+    }
+  }
+  function readProfile() {
+    const profile={};
+    for(const row of el("profile").children) {
+      const key=row.dataset.attribute;
+      let value=row.querySelector("label").lastElementChild.value.trim();
+      if(!value) continue;
+      if(key==="age" && /^[0-9]+$/.test(value)) value+="岁";
+      profile[key]={value,origin:row.children[1].value,visible:row.querySelector("input[type=checkbox]").checked};
+    }
+    return profile;
+  }
   function fit(area){
     if(!area.offsetWidth) return;
     area.style.height="auto";
@@ -66,17 +110,21 @@
     el("withdraw").disabled=dirty;
     el("publish").textContent=current.live?"发布更新":"发布";
     el("publish").hidden=!!current.live && current.live===current.version;
-    const hint=dirty?"请先保存修改。":current.fiction && !current.reviewed?"发布前请审核虚构设定。":"";
+    const hint=dirty?"请先保存修改。":hasSettings(current) && !current.reviewed?"发布前请审核资料与设定。":"";
     el("publish").disabled=!!hint;
     el("pubHint").textContent=hint || (current.live?"保存草稿不会改变发布版。归档前请先下架。":"");
 
     el("tryBar").hidden=!current.id || current.status==="archived";
     const blocked=dirty?"请先保存修改":current.scenes?.length!==1?"请先保存一个场景":
-      current.fiction && !current.reviewed?"请先审核虚构设定":
+      hasSettings(current) && !current.reviewed?"请先审核资料与设定":
       !current.scenes[0].brief || !current.scenes[0].opening?"请补全简报和开场白":"";
     el("tryOpen").disabled=!!blocked;
     el("tryHint").textContent=blocked || "仅管理员可见，不写入训练记录";
-    const hasText=!!fiction.value.trim(), approved=current.reviewed && !dirty;
+    const profile=readProfile();
+    const shown=Object.values(profile).filter(item=>item.visible).map(item=>item.value);
+    if(!profile.salutation?.visible) shown.unshift("模拟客户");
+    el("profilePreview").textContent="柜面显示　"+shown.join(" · ");
+    const hasText=!!fiction.value.trim() || !!Object.keys(profile).length, approved=current.reviewed && !dirty;
     el("reviewState").textContent=!hasText?"未补充":approved?"已审核":dirty?"待保存":"待审核";
     review.hidden=!hasText || approved || current.status==="archived";
     review.disabled=dirty;
@@ -139,7 +187,7 @@
     fiction.focus();
   };
   review.onclick=()=>{
-    if(dirty || !confirm("已核对虚构设定与原文、流水和客户回答一致？确认后记录审核版本，不会发布。")) return;
+    if(dirty || !confirm("已核对人物资料、来源、柜面可见范围和演练设定？确认后记录审核版本，不会发布。")) return;
     task(async()=>saved(await request(api+"/"+current.id+"/approve","POST",{version:current.version})));
   };
   function mark() { dirty = true; reviewState(); message("有未保存的修改"); }
@@ -162,6 +210,7 @@
       if(name==="missing") wrapper.className="gap";
       wrapper.textContent = label;
       const input = document.createElement(max<=80 ? "input":"textarea");
+      if(name==="business") input.setAttribute("list","businessTypes");
       input.dataset.field = name;
       input.value = scene[name] || "";
       input.maxLength = max;
@@ -228,6 +277,7 @@
     el("legacy").hidden=!(row.scenes?.length>1);
     if(row.scenes?.length) row.scenes.forEach(addScene);
     else addScene({title:(row.title||"").slice(0,80)});
+    fillProfile(row.profile);
     fiction.value=row.fiction||"";
     note.textContent="";
     el("extras").hidden=row.scenes?.length>1;
@@ -237,11 +287,11 @@
     list();
   }
   function saved(row) {
-    rows=[{...row,has_fiction:!!row.fiction,count:row.scenes.length},...rows.filter(r=>r.id!==row.id)];
+    rows=[{...row,has_fiction:hasSettings(row),count:row.scenes.length},...rows.filter(r=>r.id!==row.id)];
     el("search").value=""; el("filter").value="";
     const unchanged=dirty && current.reviewed && row.reviewed;
     open(row);
-    message("已保存 · 版本 "+row.version+(unchanged?" · 有效内容未变，保留已审核状态":row.fiction && !row.reviewed?" · 设定待审核":""));
+    message("已保存 · 版本 "+row.version+(unchanged?" · 有效内容未变，保留已审核状态":hasSettings(row) && !row.reviewed?" · 设定待审核":""));
   }
   const dialog=el("preview"), status=el("aiStatus");
   let proposal=null;
@@ -262,7 +312,7 @@
         proposal=await request(api+"/generate","POST",{text,analysis});
         const list=el("suggestions");
         list.replaceChildren();
-        for(const [label,value] of [["案件标题",proposal.title],...fields.map(([key,label])=>[label,proposal.scene[key]])]){
+        for(const [label,value] of [["案件标题",proposal.title],...Object.entries(profileLabels).map(([key,label])=>[label+"（原文）",proposal.profile?.[key]?.value]),...fields.map(([key,label])=>[label,proposal.scene[key]])]){
           const dt=document.createElement("dt"),dd=document.createElement("dd");
           dt.textContent=label; dd.textContent=value||"未提供";
           list.append(dt,dd);
@@ -278,6 +328,15 @@
   el("apply").onclick=()=>{
     if(!proposal) return;
     const panel=el("scenes").firstElementChild;
+    const existing=readProfile();
+    if(!Object.keys(existing).length || confirm("用本次提取结果替换现有人物资料？取消将保留原资料，仅更新场景。")) {
+      const next=proposal.profile||{};
+      for(const [key,item] of Object.entries(next)) {
+        const prev=existing[key];
+        if(prev && prev.origin===item.origin && prev.value===item.value) item.visible=prev.visible;
+      }
+      fillProfile(next);
+    }
     form.elements.title.value=proposal.title;
     for(const input of panel.querySelectorAll("[data-field]")){
       input.value=proposal.scene[input.dataset.field];
@@ -311,7 +370,7 @@
     const legacy=current.scenes?.length>1;
     if(legacy && !confirm("仅保存选中的主场景及案件资料，其他场景将留在旧版本中。确认保存？")) return;
     const scenes=Array.from(el("scenes").children).filter(panel=>!legacy || panel.querySelector("input:checked")).map(sceneData);
-    const data={fiction:fiction.value,title:form.elements.title.value,text:form.elements.text.value,analysis:form.elements.analysis.value,scenes,version:current.version};
+    const data={profile:readProfile(),fiction:fiction.value,title:form.elements.title.value,text:form.elements.text.value,analysis:form.elements.analysis.value,scenes,version:current.version};
     task(async()=>saved(await request(current.id?api+"/"+current.id:api,current.id?"PATCH":"POST",data)));
   };
   task(async()=>{ rows=await request(api); open(); });

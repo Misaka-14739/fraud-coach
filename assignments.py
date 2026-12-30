@@ -30,7 +30,7 @@ CREATE INDEX IF NOT EXISTS task_best ON task_scores(task,uid,score DESC,finished
 CREATE INDEX IF NOT EXISTS scores_time ON task_scores(finished);
 CREATE INDEX IF NOT EXISTS task_results ON task_scores(task,uid,finished);
 """
-AXES = ["沟通与尊重","事实核查","风险解释","暂缓操作","独立核实与升级","确认行动"]
+AXES = ["沟通与尊重","事实核查","风险解释","业务处置与决策","独立核实与升级","确认行动"]
 CST = timezone(timedelta(hours=8))
 
 
@@ -97,10 +97,7 @@ def pct(n, total):
 
 
 def dimensions(scenario):
-    labels = list(AXES)
-    if scenario == 6:
-        labels[3] = "业务处理"
-    return [dict(name=k, cap=v) for k,v in zip(labels,CAPS)]
+    return [dict(name=k, cap=v) for k,v in zip(AXES,CAPS)]
 
 
 def member_status(m, task, first):
@@ -249,10 +246,10 @@ def task_list(db):
 
 def register(app, cases, settings, connect):
     def catalog():
-        items = {key:(t["title"],dict(template=key,i=t["base"])) for key,t in TEMPLATES.items()}
+        items = {key:(t["title"],dict(template=key,i=t["base"]),cases[t["base"]][1]) for key,t in TEMPLATES.items()}
         for s in case_admin.published_catalog().get_json():
             key = f'case/{s["id"]}/{s["version"]}'
-            items[key] = (f'{s["title"]} · v{s["version"]}',dict(sceneId=s["id"],sceneVersion=s["version"]))
+            items[key] = (f'{s["title"]} · v{s["version"]}',dict(sceneId=s["id"],sceneVersion=s["version"]),s["business"])
         return items
 
     @app.get("/tasks")
@@ -361,7 +358,7 @@ def register(app, cases, settings, connect):
                     index = []
             return dict(manager=manager,ai=settings()[0] is not None,
                         employees=people(db) if editor else [],
-                        scenes=[dict(key=k,title=v[0]) for k,v in choices.items()],
+                        scenes=[dict(key=k,title=v[0],business=v[2]) for k,v in choices.items()],
                         tasks=tasks, index=index, listing=listing)
 
     @app.post("/api/tasks")
@@ -376,7 +373,7 @@ def register(app, cases, settings, connect):
         choice = catalog().get(plan.scene)
         if not choice:
             abort(409,"场景已变更，请刷新。")
-        title, cfg = choice
+        title, cfg, _ = choice
         cfg.update(level=plan.level,persona="平和",ai=settings()[0] is not None)
         if "sceneId" in cfg and not cfg["ai"]:
             abort(409,"固定场景需要启用 AI。")

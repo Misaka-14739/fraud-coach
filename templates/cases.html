@@ -56,6 +56,9 @@ dialog::backdrop{background:#10294488}
 .tryGrid section{min-width:0;padding:18px;background:white;border:1px solid #dce6ef;border-radius:16px}
 .tryGrid p,#tryLog{white-space:pre-wrap}
 #tryTitle{margin-top:12px}
+#profilePreview{margin:14px 0 0;padding:10px 14px;border-radius:10px;background:#e8f6f3;color:#08675e;overflow-wrap:anywhere}
+#tryCustomer{overflow-wrap:anywhere;min-width:0;font-size:18px}
+#tryCount{white-space:nowrap}
 #tryLog{overflow:auto;height:clamp(150px,34dvh,420px);margin:12px 0}
 #tryLog div{padding:12px 16px;border-radius:14px;width:fit-content;max-width:88%;margin-bottom:12px}
 .clientLine{background:#edf3f8}
@@ -70,6 +73,14 @@ dialog::backdrop{background:#10294488}
 #tryPersona{margin:4px 0 10px}
 #tryEvents{color:#126a60}
 #tryStatus.finished{color:#096658;background:#e4f7ef;border-radius:8px;padding:10px}
+#profile>div,#profile label {display:flex;align-items:center;gap:10px}
+#profile>div {padding:6px 0;flex-wrap:wrap}
+#profile label {margin:0;white-space:nowrap}
+#profile label:first-child {flex:1 1 170px}
+#profile input,#profile select {margin:0}
+#profile>div>select {width:95px}
+#profile input[type=checkbox] {width:auto;accent-color:#00796b}
+#profile label:last-child {font-weight:400}
 </style></head>
 <body>
 <header><nav><strong><span style="color:#00826e">◈ 守望</span>　银行反诈陪练</strong><a href="/">返回场景库</a></nav></header>
@@ -94,15 +105,20 @@ dialog::backdrop{background:#10294488}
 <strong id="aiStatus" role="status"></strong></section>
 <h3>02　训练场景</h3>
 <p id="legacy" hidden>旧版草稿包含多个场景。请选择一个作为主场景，将其他场景中需要的线索补入主场景，再保存。保存后仅显示主场景，原版本保留在数据库中。</p>
+<datalist id="businessTypes"></datalist>
 <div id="scenes"></div>
+<h3>03　客户资料（选填）</h3>
+<p>仅填写脱敏资料。AI 新提取的原文资料默认勾选「柜面可见」，手动补充的虚构资料默认隐藏。发布前请核对勾选项。</p>
+<div id="profile"></div>
+<p id="profilePreview" aria-live="polite"></p>
 <section id="extras">
-<div class="row"><h3>03　虚构演练设定</h3><strong id="reviewState"></strong></div>
+<div class="row"><h3>04　演练设定与人物审核</h3><strong id="reviewState"></strong></div>
 <p>仅供角色扮演。补充原文未说明的内容，保留上方的待核实信息。</p>
 <button id="simulate" type="button">✦ AI 补全演练设定</button>
 <p>将概述、场景和现有设定发送给 OpenAI。可逐条选择，也可手动填写。</p>
 <div id="fictionNote" role="status"></div>
 <label>虚构内容（选填）<textarea id="fiction" rows="3" maxlength="4000" placeholder="例如，问到用款时间时，客户表示下午需要用钱。"></textarea></label>
-<button id="review" type="button" hidden>确认审核设定</button>
+<button id="review" type="button" hidden>确认审核资料与设定</button>
 <small id="reviewHint"></small>
 </section>
 </fieldset>
@@ -140,12 +156,13 @@ dialog::backdrop{background:#10294488}
 <label for="tryPersona">客户性格</label><select id="tryPersona"></select>
 <details id="tryDynamics"><summary>模拟客户状态</summary>
 <div id="tryMetrics"></div><small id="tryEvents"></small></details><button id="tryFlow">查询账户流水</button><p id="tryStatement"></p></section>
-<section><div class="row"><b>模拟客户</b><small id="tryCount"></small></div>
+<section><div class="row"><b id="tryCustomer"></b><small id="tryCount"></small></div>
 <div id="tryLog" role="log"></div>
 <form id="tryChat"><textarea id="tryEntry" rows="2" required maxlength="600" aria-label="对客户说" placeholder="输入你想对客户说的话…"></textarea>
 <p id="tryStatus" role="status"></p>
 <div class="row"><button id="tryReset" type="button">重新开始</button><button class="primary" id="trySend">发送 ↑</button></div>
 </form></section></div></dialog>
-<script src="/static/case_trial.js?v=f2"></script>
-<script src="/static/case_admin.js?v=g1"></script>
+<script src="/static/case_trial.js?v=19c4"></script>
+<script src="/static/business.js?v=19a"></script>
+<script src="/static/case_admin.js?v=19a1"></script>
 </body></html>
